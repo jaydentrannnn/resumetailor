@@ -1,8 +1,8 @@
 """freehire.me keyword search (`provider="freehire"`): public, keyless, JSON.
 
 An experiment (see `docs/notes/apply-funnel.md`): kept only if it finds postings the
-other sources miss. Each hit's `url` is the employer's own ATS posting, so rows dedupe
-against watchlist and README sightings by requisition (`identity.canonical_key`).
+other sources miss. Public reads supply a FreeHire redirect in `apply_url` when the
+direct employer `url` is unavailable. The funnel resolves wrappers before deduplication.
 
 The endpoint and fields follow ai-job-search's `freehire-search/url-reference.md` (MIT,
 © 2026 Mads Lorentzen); no code was ported. Reads only: `GET /api/v1/jobs/search` with
@@ -40,6 +40,10 @@ def _base_url() -> str:
     return (os.environ.get(URL_ENV) or DEFAULT_URL).rstrip("/")
 
 
+def _application_link(job: dict[str, Any]) -> str:
+    return str(job.get("url") or "").strip() or str(job.get("apply_url") or "").strip()
+
+
 def employer_jobs(
     slug: str, *, get: Callable[..., Any], pause: Callable[[], None],
 ) -> list[boards.BoardJob]:
@@ -71,7 +75,7 @@ def employer_jobs(
         for job in jobs:
             if not isinstance(job, dict) or job.get("company_slug") != slug:
                 raise boards.BoardUnavailable("freehire.me returned a different employer")
-            url = str(job.get("url") or "").strip()
+            url = _application_link(job)
             title = str(job.get("title") or "").strip()
             parsed = urlsplit(url)
             if (not title or job.get("closed_at") or parsed.scheme not in {"http", "https"}
@@ -114,7 +118,7 @@ def _row(job: dict[str, Any], source: Any, now: datetime) -> SourceRow:
         age_days=age if age is not None else 0,
         posted_at=iso_date(posted) if posted else "",
         job_id=f"freehire:{job['public_slug']}",
-        application_link=str(job.get("url") or ""),
+        application_link=_application_link(job),
         source_id=source.id,
         salary=_salary(job),
         flags=[] if age is not None else ["age_unknown"],

@@ -73,6 +73,13 @@ def test_filters_like_every_keyword_search_and_skips_unusable_hits():
     assert [r.job_id for r in rows] == ["freehire:a-101"]
 
 
+def test_public_search_uses_apply_redirect_when_direct_url_is_empty():
+    link = "https://freehire.me/api/v1/go/a-101?src=web"
+    job = _job("a-101", url="", apply_url=link)
+    rows, errors, _ = _search(lambda url, **kw: _Reply({"data": [job]}))
+    assert not errors and rows[0].application_link == link
+
+
 def test_errors_name_the_host_and_keep_rows_already_read(monkeypatch):
     monkeypatch.setattr(freehire, "PAGE_SIZE", 1)
     replies = iter([_Reply({"data": [_job("a-101")], "meta": {"total": 5}}),

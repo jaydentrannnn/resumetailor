@@ -143,9 +143,10 @@ def _redirects(monkeypatch, hops: dict[str, str]) -> list[str]:
     return calls
 
 
-def test_resolve_final_url_caches_and_skips_second_http(resolve_cache, monkeypatch):
+@pytest.mark.parametrize("wrapper", ["https://simplify.jobs/p/abc",
+                                     "https://freehire.me/api/v1/go/abc?src=web"])
+def test_resolve_final_url_caches_and_skips_second_http(resolve_cache, monkeypatch, wrapper):
     """First call hits HTTP and writes the cache; second call is a cache hit."""
-    wrapper = "https://simplify.jobs/p/abc"
     calls = _redirects(monkeypatch, {
         wrapper: "https://boards.greenhouse.io/acme/jobs/99?utm_source=x&gh_jid=99",
     })

@@ -147,6 +147,15 @@ def test_employer_paging_keeps_distinct_query_only_postings():
     assert len({j.id for j in jobs}) == 101
 
 
+def test_exact_employer_accepts_public_apply_redirect():
+    link = "https://freehire.me/api/v1/go/engineer-at-meta?src=web"
+    job = {"company_slug": "meta", "title": "Engineer", "public_slug": "engineer-at-meta",
+           "url": "", "apply_url": link}
+    get = _FakeGet({"https://freehire.me/api/v1/jobs/search?": _Response(200, {"data": [job]})})
+    [hit] = boards.list_board("freehire", "meta", get=get)
+    assert (hit.id, hit.url) == ("freehire:engineer-at-meta", link)
+
+
 def test_employer_typo_empty_board_and_wrong_employer(monkeypatch):
     monkeypatch.setattr(boards, "_sleep", lambda _: None)
     search = "https://freehire.me/api/v1/jobs/search?"

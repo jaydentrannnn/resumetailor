@@ -28,6 +28,7 @@ _WRAPPER_HOSTS = frozenset(
         "go.vansh.nyc",
         "jobright.ai",
         "www.jobright.ai",
+        "freehire.me",
         "lnkd.in",
         "bit.ly",
     }
