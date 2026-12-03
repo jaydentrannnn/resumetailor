@@ -35,7 +35,7 @@ class PostingPay:
 def _jd_path(app: store_models.Application) -> Path:
     if app.jd_text_path:
         return Path(app.jd_text_path)
-    return config.APPLICATIONS_OUTPUT_DIR / app.source_job_id / "jd.txt"
+    return config.application_output_dir(app.source_job_id) / "jd.txt"
 
 
 @functools.lru_cache(maxsize=4096)

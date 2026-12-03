@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Literal
@@ -17,6 +18,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 import httpx
 
 from resume_tailor import config
+from resume_tailor.infra import atomic
 
 #: Wrapper hosts whose final destination is the real ATS posting URL.
 _WRAPPER_HOSTS = frozenset(
@@ -92,13 +94,17 @@ def _load_cache() -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items()}
 
 
-def _save_cache(cache: dict[str, str]) -> None:
-    """Atomically write the resolve cache."""
-    path = _cache_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(cache, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(path)
+_CACHE_WRITE_LOCK = threading.Lock()
+
+
+def _remember_url(url: str, final: str) -> None:
+    """Merge a resolved URL with other workers' completed lookups."""
+    with _CACHE_WRITE_LOCK:
+        cache = _load_cache()
+        cache[url] = final
+        path = _cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic.write_text(path, json.dumps(cache, indent=2, ensure_ascii=False) + "\n")
 
 
 def _strip_tracking(url: str) -> str:
@@ -170,8 +176,7 @@ def resolve_final_url(url: str, *, timeout: float = 10.0) -> str:
         return url
 
     final = _strip_tracking(final)
-    cache[url] = final
-    _save_cache(cache)
+    _remember_url(url, final)
     return final
 
 

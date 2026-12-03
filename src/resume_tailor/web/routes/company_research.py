@@ -48,7 +48,7 @@ def _app(source_job_id: str) -> store_models.Application:
 
 def _jd_text(app: store_models.Application) -> str:
     path = Path(app.jd_text_path) if app.jd_text_path else (
-        config.APPLICATIONS_OUTPUT_DIR / app.source_job_id / "jd.txt"
+        config.application_output_dir(app.source_job_id) / "jd.txt"
     )
     try:
         return path.read_text(encoding="utf-8", errors="replace")

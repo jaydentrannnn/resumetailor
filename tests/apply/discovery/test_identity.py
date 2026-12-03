@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import get_args
 
 import httpx
@@ -161,6 +163,20 @@ def test_resolve_final_url_caches_and_skips_second_http(resolve_cache, monkeypat
     second = identity.resolve_final_url(wrapper)
     assert second == first
     assert len(calls) == 2
+
+
+def test_concurrent_redirects_preserve_both_jobs(resolve_cache, monkeypatch):
+    barrier = threading.Barrier(2)
+    links = ["https://freehire.me/api/v1/go/one", "https://freehire.me/api/v1/go/two"]
+
+    def follow(url, *, timeout):
+        barrier.wait(timeout=5)
+        return "https://employer.example/jobs/" + url.rsplit("/", 1)[1]
+
+    monkeypatch.setattr(identity, "_follow", follow)
+    with ThreadPoolExecutor(2) as pool:
+        targets = list(pool.map(identity.resolve_final_url, links))
+    assert identity._load_cache() == dict(zip(links, targets, strict=True))
 
 
 def test_resolve_final_url_passthrough_for_direct_ats():

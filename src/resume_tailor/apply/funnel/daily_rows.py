@@ -111,7 +111,7 @@ def _application_from_row(
 
 def _save_jd(source_job_id: str, text: str) -> str:
     """Persist JD text beside other application artifacts; return the path."""
-    out_dir = config.APPLICATIONS_OUTPUT_DIR / source_job_id
+    out_dir = config.application_output_dir(source_job_id)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / "jd.txt"
     path.write_text(text, encoding="utf-8")

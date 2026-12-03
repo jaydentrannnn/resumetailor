@@ -99,7 +99,7 @@ def _sources(app: store_models.Application) -> list[tuple[Path, str]]:
         run_dir = config.OUTPUT_DIR / "jobs" / app.job_id
         fills = _fill_folders(uploads)
         sources.extend((_run_file(run_dir, fills, name), name) for name in RUN_FILES)
-    app_dir = config.APPLICATIONS_OUTPUT_DIR / app.source_job_id
+    app_dir = config.application_output_dir(app.source_job_id)
     jd = Path(app.jd_text_path) if app.jd_text_path else app_dir / "jd.txt"
     sources += [(jd, "jd.txt"), (app_dir / "fill.json", "fill.json")]
     sources += _attached(uploads)
@@ -170,7 +170,7 @@ def record(
 ) -> store_models.SubmissionAttempt:
     """Copy the row's files into a new numbered attempt folder and append the attempt."""
     number = len(app.attempts) + 1
-    folder = config.APPLICATIONS_OUTPUT_DIR / app.source_job_id / "attempts" / str(number)
+    folder = config.application_output_dir(app.source_job_id) / "attempts" / str(number)
     attempt = store_models.SubmissionAttempt(
         id=uuid.uuid4().hex[:12],
         number=number,

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import ntpath
 import os
 import platform
 import re
@@ -149,6 +150,16 @@ def active_workspace_id() -> str | None:
     every path view still resolves to its legacy location.
     """
     return _current_context().workspace_id
+
+
+def application_output_dir(application_id: str) -> Path:
+    """Locate artifacts without using a provider ID as an invalid path component."""
+    root = sys.modules[__name__].APPLICATIONS_OUTPUT_DIR
+    if (application_id in {"", ".", ".."} or "/" in application_id or "\\" in application_id
+            or (os.name == "nt" and ntpath.isreserved(application_id))):
+        digest = hashlib.sha256(application_id.encode()).hexdigest()
+        return root / "_by_id" / digest
+    return root / application_id
 
 
 def workspace_paths(workspace_id: str) -> dict[str, Path]:

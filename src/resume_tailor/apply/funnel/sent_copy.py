@@ -71,7 +71,7 @@ def load(app: store_models.Application) -> SentCopy | None:
         requirements = JobRequirements.model_validate_json(
             (folder / "requirements.json").read_text(encoding="utf-8")
         ).model_copy(update={"title": app.role or ""})
-    app_dir = config.APPLICATIONS_OUTPUT_DIR / app.source_job_id
+    app_dir = config.application_output_dir(app.source_job_id)
     jd_text = _read_text(
         folder / "jd.txt", *([Path(app.jd_text_path)] if app.jd_text_path else []),
         app_dir / "jd.txt",

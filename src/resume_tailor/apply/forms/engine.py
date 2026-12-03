@@ -367,7 +367,7 @@ async def fill_application(
                             attachment = await attachments.upload(
                                 field_snapshot, field, pkt,
                                 applicant_name=fields.get("full_name", "Applicant"),
-                                role=app.role, out_dir=config.APPLICATIONS_OUTPUT_DIR / source_job_id,
+                                role=app.role, out_dir=config.application_output_dir(source_job_id),
                                 deadline=deadline,
                             )
                             if cover_note and not attachment.reason:

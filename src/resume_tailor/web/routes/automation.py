@@ -94,7 +94,7 @@ def _evidence_dirs(application_id: str) -> list[Path]:
     for name in dict.fromkeys([application_id, app.canonical_key, app.source_job_id]):
         if not name:
             continue
-        folder = (config.APPLICATIONS_OUTPUT_DIR / name).resolve()
+        folder = (config.application_output_dir(name)).resolve()
         if folder.is_relative_to(root) and folder != root and folder.is_dir():
             folders.append(folder)
     return folders

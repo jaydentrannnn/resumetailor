@@ -74,7 +74,7 @@ def _copy(app: store_models.Application) -> sent_copy.SentCopy:
 
 
 def _prep_dir(app: store_models.Application) -> Path:
-    return config.APPLICATIONS_OUTPUT_DIR / app.source_job_id / "interview_prep"
+    return config.application_output_dir(app.source_job_id) / "interview_prep"
 
 
 def _notes(app: store_models.Application) -> list[str]:

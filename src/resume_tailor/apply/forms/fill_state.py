@@ -173,7 +173,7 @@ class _FillState:
         #: none), for the progress log.
         self.entry_clicked = True
         self.ats_name = (app.ats or pkt.ats or "").lower()
-        self.out_dir = config.APPLICATIONS_OUTPUT_DIR / source_job_id
+        self.out_dir = config.application_output_dir(source_job_id)
         self.page: Any = None
         self.context: Any = None
         self.target_id = self.previous_fill.browser_target_id

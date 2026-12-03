@@ -57,7 +57,7 @@ def pinned_packet(
 def pin(pkt: Packet, application_id: str) -> Path:
     """Copy every artifact of ``pkt`` into a new numbered fill folder and point
     ``pkt.artifacts`` at the copies; returns the folder."""
-    root = config.APPLICATIONS_OUTPUT_DIR / application_id / "fills"
+    root = config.application_output_dir(application_id) / "fills"
     root.mkdir(parents=True, exist_ok=True)
     numbers = [int(child.name) for child in root.iterdir() if child.name.isdigit()]
     folder = root / str(max(numbers, default=0) + 1)

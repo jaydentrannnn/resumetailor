@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 
+from resume_tailor import config
 from resume_tailor.apply.discovery import freehire, job_apis
+from resume_tailor.apply.funnel import daily_rows
 from resume_tailor.web.schemas import SourceConfig
 
 NOW = datetime(2026, 10, 22, 12, tzinfo=UTC)
@@ -114,3 +118,17 @@ def test_a_saved_freehire_search_runs_each_phrase_without_keys(monkeypatch):
     rows, errors = job_apis.job_search_rows(source, get=get, now=NOW)
     assert queries == ["ml intern", "data intern"] and errors == []
     assert [r.job_id for r in rows] == ["freehire:a-101"]
+
+
+def test_freehire_job_description_round_trips_on_disk(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "APPLICATIONS_OUTPUT_DIR", tmp_path)
+    job_id = "freehire:software-engineer"
+    path = Path(daily_rows._save_jd(job_id, "Description"))
+    assert path.read_text() == "Description"
+    assert path.parent == config.application_output_dir(job_id)
+    assert path.is_relative_to(tmp_path)
+    if os.name == "nt":
+        assert ":" not in path.parent.name
+    else:
+        assert path.parent.name == job_id
+    assert config.application_output_dir("existing-job") == tmp_path / "existing-job"
