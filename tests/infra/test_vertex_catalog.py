@@ -1,5 +1,7 @@
 """Catalog and endpoint checks without Google, credentials or an SDK download."""
 
+import logging
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -80,3 +82,44 @@ def test_the_sdk_is_imported_by_one_thread_at_a_time(monkeypatch):
     for thread in threads:
         thread.join()
     assert most[0] == 1
+
+
+_FAKE_SDK = '''
+import logging
+
+
+class RedactionFilter(logging.Filter):
+    pass
+
+
+_filter = RedactionFilter()
+logging.getLogger("rt-test.asyncio").addFilter(_filter)
+logging.getLogger("LiteLLM").addFilter(_filter)
+handler = logging.StreamHandler()
+handler.addFilter(_filter)
+'''
+
+
+def test_sdk_import_leaves_other_libraries_loggers_unfiltered(monkeypatch, tmp_path):
+    # LiteLLM's filter on asyncio/uvicorn loggers froze the server mid-import (2026-12-03).
+    (tmp_path / "litellm").mkdir()
+    (tmp_path / "litellm" / "__init__.py").write_text(_FAKE_SDK, encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "litellm", raising=False)
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    own, foreign = logging.getLogger("LiteLLM"), logging.getLogger("rt-test.asyncio")
+    monkeypatch.setattr(own, "filters", [])
+    monkeypatch.setattr(foreign, "filters", [])
+    vertex_catalog._load_sdk.cache_clear()
+    try:
+        sdk = vertex_catalog._load_sdk()
+    finally:
+        vertex_catalog._load_sdk.cache_clear()
+        sys.modules.pop("litellm", None)
+    assert foreign.filters == []
+    assert [type(f).__name__ for f in own.filters] == ["RedactionFilter"]
+    assert [type(f).__name__ for f in sdk.handler.filters] == ["RedactionFilter"]
+    assert sdk.suppress_debug_info is True
+    probe = logging.Filter()
+    foreign.addFilter(probe)
+    assert foreign.filters == [probe]

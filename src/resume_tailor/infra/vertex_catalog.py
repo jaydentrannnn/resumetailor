@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sys
 import threading
+from contextlib import contextmanager
 from functools import lru_cache
 
 # Managed text models from the owner's Model Garden list, checked 2026-10-13.
@@ -75,11 +77,38 @@ def sdk():
         return _load_sdk()
 
 
+@contextmanager
+def _filters_on_own_loggers_only():
+    """Keep LiteLLM's log filters off other libraries' loggers while it imports.
+
+    LiteLLM attaches redaction filters to asyncio, httpx and uvicorn's loggers part-way
+    through its import. A record logged on another thread in that window ran a filter
+    that imports LiteLLM internals, so the event loop waited on the import lock; when
+    the import failed, Python dropped the half-imported package and every later record
+    on those loggers raised KeyError: 'litellm', so the server stopped answering
+    (2026-12-03). Filters on LiteLLM's own loggers and handlers stay.
+    """
+    original = logging.Filterer.addFilter
+
+    def add_filter(self, record_filter):
+        foreign = isinstance(self, logging.Logger) and not self.name.lower().startswith("litellm")
+        if foreign and type(record_filter).__module__.startswith("litellm"):
+            return
+        original(self, record_filter)
+
+    logging.Filterer.addFilter = add_filter
+    try:
+        yield
+    finally:
+        logging.Filterer.addFilter = original
+
+
 @lru_cache(maxsize=1)
 def _load_sdk():
     # Importing LiteLLM must not download metadata or enable third-party logging.
     os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
-    import litellm
+    with _filters_on_own_loggers_only():
+        import litellm
 
     litellm.suppress_debug_info = True
     litellm.set_verbose = False
