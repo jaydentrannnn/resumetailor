@@ -3,6 +3,7 @@ import { CommandBar, Page, Tabs, TileLayout } from "../../components/ui";
 import { WIDE, useMediaQuery } from "../../lib/useMediaQuery";
 import { useUiMode } from "../../lib/uiMode";
 import { AboutSection } from "./AboutSection";
+import { AgentsSection } from "./AgentsSection";
 import { AiSection } from "./AiSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { BrowserSection } from "./BrowserSection";
@@ -15,6 +16,7 @@ const TABS = [
   { id: "data", label: "Data & backups" },
   { id: "browser", label: "Browser extension" },
   { id: "email", label: "Email" },
+  { id: "agents", label: "AI agents" },
   { id: "about", label: "About" },
 ] as const;
 
@@ -41,9 +43,11 @@ export function SettingsPage() {
   const wide = useMediaQuery(WIDE);
   const [params, setParams] = useSearchParams();
   const tab = tabFor(params.get("tab"));
-  // Simple view: the browser extension tab only when opened by link (`?tab=browser`).
+  // Simple view: the browser extension and AI agents tabs only when opened by link
+  // (`?tab=browser`, `?tab=agents`).
   const { simple } = useUiMode();
-  const tabs = TABS.filter((t) => !simple || t.id !== "browser" || tab === "browser");
+  const linkOnly = new Set<string>(["browser", "agents"]);
+  const tabs = TABS.filter((t) => !simple || !linkOnly.has(t.id) || tab === t.id);
   return (
     <Page width="wide" className="lg:-mb-12 lg:-mt-5">
       <CommandBar title="Settings" />
@@ -64,6 +68,7 @@ export function SettingsPage() {
             {tab === "data" && <DataSection />}
             {tab === "browser" && <BrowserSection />}
             {tab === "email" && <EmailSection />}
+            {tab === "agents" && <AgentsSection />}
             {tab === "about" && <AboutSection />}
           </TileLayout.Provider>
         </div>

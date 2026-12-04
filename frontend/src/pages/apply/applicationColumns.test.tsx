@@ -8,8 +8,9 @@ const ids = (simple: boolean, scope: "queue" | "review" | "archive", extra: stri
   );
 
 describe("applicationColumns in Simple view", () => {
-  it("leads In progress with the match and drops Platform and optional columns", () => {
+  it("leads In progress with fit and match and drops Platform and optional columns", () => {
     expect(ids(true, "queue", ["salary"])).toEqual([
+      "fit",
       "coverage",
       "company",
       "role",
@@ -25,6 +26,7 @@ describe("applicationColumns in Simple view", () => {
       "role",
       "ats",
       "posted_at",
+      "fit",
       "coverage",
       "status",
       "salary",

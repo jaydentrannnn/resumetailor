@@ -12,6 +12,7 @@ import {
 import { useTrackerBoard } from "../../lib/useTrackerBoard";
 import { useCommands } from "../../state/commandState";
 import { useWorkspaceState } from "../../state/workspaceState";
+import { ActionNeeded } from "../../components/ActionNeeded";
 import { AutoClosedNotice } from "./AutoClosedNotice";
 import { EmailTray } from "./EmailTray";
 import { MailLine } from "./MailLine";
@@ -133,6 +134,7 @@ export function TrackerPage() {
           onShow={toggle}
         />
         <MailLine />
+        <ActionNeeded />
         {loadError && !board ? (
           <EmptyState title="Could not load the tracker">{describe(loadError).detail}</EmptyState>
         ) : !board ? (

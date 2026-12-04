@@ -1603,6 +1603,8 @@ class ApplicationOut(BaseModel):
     retry_kind: Literal["fetch", "prefilter", "tailor"] | None = None
     #: Short "why screened out" label for the Status column (`screen.screen_label`).
     screen_label: str | None = None
+    #: How well the posting fits the student: tier A/B/C and each check (`apply/funnel/fit`).
+    fit: dict | None = None
     #: What a row in the "Needs your review" table is waiting on (`store_views.review_summary`).
     review_summary: str | None = None
     #: LinkedIn/Indeed apply path recorded by the browser extension (`store_models.ApplyKind`).

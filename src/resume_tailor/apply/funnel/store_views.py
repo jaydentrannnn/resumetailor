@@ -16,10 +16,11 @@ def list_applications(
     offset: int = 0,
     q: str = "",
     archive: Literal["active", "archived", "all"] = "all",
-    sort: Literal["posted_at", "status_at", "discovered_at", "archived_at", "company", "role", "location", "status", "coverage", "salary", "ats", "sources"] = "discovered_at",
+    sort: Literal["posted_at", "status_at", "discovered_at", "archived_at", "company", "role", "location", "status", "coverage", "fit", "salary", "ats", "sources"] = "discovered_at",
     direction: Literal["asc", "desc"] = "desc",
     group: Literal["review", "working"] | None = None,
     applications: list[store_models.Application] | None = None,
+    fit_ctx: tuple | None = None,
 ) -> list[store_models.Application]:
     """Return applications sorted over the whole filtered list, then paged.
 
@@ -48,6 +49,10 @@ def list_applications(
                 return None
         if sort == "status":
             return store_models._STATUS_RANK.get(row.status, len(store_models._STATUS_RANK))
+        if sort == "fit":
+            from resume_tailor.apply.funnel import fit_rows
+
+            return fit_rows.sort_value(row, fit_ctx or fit_rows.context())
         if sort == "coverage":
             screen = row.screen
             total = screen.coverage_total if screen else 0
@@ -61,7 +66,7 @@ def list_applications(
         raw = getattr(row, sort, None)
         return str(raw).strip().casefold() if raw else None
     values = {id(row): sort_value(row) for row in apps}
-    apps.sort(key=lambda row: values[id(row)] if values[id(row)] is not None else (0.0 if sort in {"coverage", "status_at"} else ""), reverse=direction == "desc")
+    apps.sort(key=lambda row: values[id(row)] if values[id(row)] is not None else (0.0 if sort in {"coverage", "fit", "status_at"} else ""), reverse=direction == "desc")
     apps.sort(key=lambda row: values[id(row)] is None)
     apps = apps[max(0, offset):]
     if limit is not None:

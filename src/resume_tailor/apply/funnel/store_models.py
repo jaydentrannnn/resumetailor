@@ -303,9 +303,8 @@ def _registry_key(app: Application) -> str:
 def posted_date(app: Application) -> tuple[str, bool]:
     """The date ``app`` was posted (ISO date) and whether it is known.
 
-    A source that states a date wins. Otherwise the posting's age on the day it was
-    found dates it, unless the source gave no age (flag ``age_unknown``). With neither,
-    the date found stands in, reported as unknown: a posting is never newer than that.
+    A source that states a date wins. Otherwise subtract the posting's age from the
+    local date it was found. If the source gave no age, report that date as unknown.
     """
     if app.posted_at:
         return app.posted_at[:10], True
@@ -313,6 +312,7 @@ def posted_date(app: Application) -> tuple[str, bool]:
         found = datetime.fromisoformat(app.discovered_at.replace("Z", "+00:00"))
     except ValueError:
         return "", False
+    local_day = found.astimezone().date() if found.tzinfo is not None else found.date()
     if app.age_days is not None and "age_unknown" not in app.eligibility_flags:
-        return (found.date() - timedelta(days=max(0, app.age_days))).isoformat(), True
-    return found.date().isoformat(), False
+        return (local_day - timedelta(days=max(0, app.age_days))).isoformat(), True
+    return local_day.isoformat(), False

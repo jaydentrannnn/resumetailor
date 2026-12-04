@@ -3,6 +3,7 @@ import { Switch, TileSection } from "../../components/ui";
 import { globalFiltersOf } from "../../lib/globalFilters";
 import { AgeWindowPicker } from "./AgeWindowPicker";
 import { ChipInput } from "./ChipInput";
+import { FitSettingsFields } from "./FitSettingsFields";
 import { LocationPolicyFields } from "./LocationPolicyFields";
 
 const ELIGIBILITY_SWITCHES = [
@@ -119,6 +120,9 @@ export function GlobalFiltersForm({
             }
           />
         </div>
+      </TileSection>
+      <TileSection title="Fit tiers">
+        <FitSettingsFields apply={apply} onChange={onChange} />
       </TileSection>
     </div>
   );

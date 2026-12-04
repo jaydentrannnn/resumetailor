@@ -47,6 +47,8 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   registered before `applications`), `mail_updates` (job emails Claude Desktop or the
   mailbox check read, as proposals the student accepts; undo of an automatic close),
   `mail_account` (the IMAP account the app checks: write-only password, test, check now),
+  `mail_messages` (saved job email: search and read; action items with done/reopen),
+  `agent_connect` (Settings › AI agents: MCP config per client, the agent kit zip),
   `tracker` (the Tracker board: moves and undo on Done rows), `pay` (an application's posted pay and pay for similar
   roles; imported pay data), `company_research` (facts quoted from pages about an
   application's company; started by hand), `evidence` (GitHub repositories and

@@ -3,6 +3,7 @@ import { Button } from "../../components/ui";
 import { HIRING_FILTER } from "../../api";
 import { applicationStatusLabel, HIRING_OPTIONS } from "../../lib/applicationStatus";
 import { REVIEW_STATUSES } from "../../lib/applyPage";
+import { tierChipText } from "../../lib/fitTier";
 import type { ApplicationTableState, Scope } from "./useApplicationTable";
 
 const ALL_STATUSES = [
@@ -29,8 +30,10 @@ const ALL_STATUSES = [
 /** Optional columns a tab can add, by id. */
 function optionalColumns(scope: Scope): string[] {
   return scope === "archive"
-    ? ["coverage", "discovered_at", "salary", "sources"]
-    : ["discovered_at", "salary", "sources"];
+    ? ["fit", "coverage", "discovered_at", "salary", "sources"]
+    : scope === "review"
+      ? ["fit", "discovered_at", "salary", "sources"]
+      : ["discovered_at", "salary", "sources"];
 }
 
 /**
@@ -100,6 +103,21 @@ export function TableFilters({
             )}
           </select>
         )}
+        {(!simple || !!state.tier) && (
+          <select
+            aria-label="Filter by fit"
+            className="field rt-control w-auto max-w-[12rem] py-0 text-[13px]"
+            value={state.tier}
+            onChange={(e) => state.change({ tier: e.target.value })}
+          >
+            <option value="">All fits</option>
+            {(["A", "B", "C"] as const).map((tier) => (
+              <option value={tier} key={tier}>
+                {tierChipText(tier)}
+              </option>
+            ))}
+          </select>
+        )}
         {!simple && (
           <details className="relative">
             <summary className="rt-control inline-flex cursor-pointer list-none items-center rounded-sm bg-plain font-medium text-ink hover:bg-plain-hover px-3 text-[13px]">
@@ -121,7 +139,9 @@ export function TableFilters({
                   />
                   {id === "coverage"
                     ? "skill match"
-                    : id === "discovered_at"
+                    : id === "fit"
+                      ? "fit"
+                      : id === "discovered_at"
                       ? "found"
                       : id.replaceAll("_", " ")}
                 </label>

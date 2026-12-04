@@ -805,9 +805,9 @@ def test_rows_view_shares_the_cached_rows_and_upsert_refuses_them(apps_path):
 
 def test_posted_date_prefers_the_stated_date_then_the_age_then_the_date_found():
     stated = _sample_app(posted_at="2026-08-30", discovered_at="2026-09-20T10:00:00+00:00", age_days=3)
-    aged = _sample_app(discovered_at="2026-09-20T10:00:00+00:00", age_days=3)
-    unknown = _sample_app(discovered_at="2026-09-20T10:00:00+00:00", age_days=0, eligibility_flags=["age_unknown"])
-    captured = _sample_app(discovered_at="2026-09-20T10:00:00+00:00")
+    aged = _sample_app(discovered_at="2026-09-20T10:00:00", age_days=3)
+    unknown = _sample_app(discovered_at="2026-09-20T10:00:00", age_days=0, eligibility_flags=["age_unknown"])
+    captured = _sample_app(discovered_at="2026-09-20")
     assert store_models.posted_date(stated) == ("2026-08-30", True)
     assert store_models.posted_date(aged) == ("2026-09-17", True)
     assert store_models.posted_date(unknown) == ("2026-09-20", False)

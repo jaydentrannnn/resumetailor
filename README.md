@@ -333,6 +333,21 @@ you open there is looked up too. Description text is sent only when you choose a
 action, or when you open a job you saved. The extension itself does not contact job sites
 or model providers ([privacy policy](extension/store/PRIVACY.md)).
 
+### AI agents (Claude, Codex, Cursor)
+
+An AI agent can run your job search with the app through its MCP server. It can check
+your job email, list assessment and interview deadlines, rank postings by fit (A strong,
+B possible, C long shot), tailor resumes, queue them in Apply, and draft follow-ups and
+interview prep. It can't submit an application or send a message: you review and send
+everything in the app.
+
+Open **Settings › AI agents**, pick your agent and copy its config, or run
+`python -m resume_tailor.mcp_server --print-config claude-desktop` (also `claude-code`,
+`codex`, `cursor`). **Download agent kit** gives you the instructions the agent follows
+and its skills: unzip it and start Claude Code or Codex in that folder, or paste
+`INSTRUCTIONS.md` into a Claude Project. Keep the app open while the agent works; it
+reconnects on its own after the app restarts.
+
 ### Remote access (Cloudflare Tunnel)
 
 Reach the web UI from outside your own machine — no port forwarding, no static IP, no

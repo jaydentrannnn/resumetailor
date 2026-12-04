@@ -49,6 +49,31 @@ async def activate_profile(client: BackendClient, profile_id: str) -> dict[str, 
     return await client.activate_workspace(profile_id)
 
 
+#: Run settings an agent may override for one run (`JobSettings` keys). App-wide and
+#: model-routing settings stay the student's: those change in the app, not per run.
+RUN_SETTING_KEYS = frozenset({
+    "pages", "experience", "projects", "effort", "merge", "no_semantic", "cover_letter",
+    "no_cover_letter", "no_skills", "no_facets", "no_project_links", "fill_target",
+    "max_bullets_per_entry", "include", "cover_angles",
+})
+
+
+def merge_run_settings(saved: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """``saved`` with ``overrides`` on top, checked against `JobSettings` before sending."""
+    from resume_tailor.web.schemas import JobSettings  # noqa: PLC0415 - heavy, on use
+
+    unknown = sorted(set(overrides) - RUN_SETTING_KEYS)
+    if unknown:
+        allowed = ", ".join(sorted(RUN_SETTING_KEYS))
+        raise BackendError(f"Can't set {', '.join(unknown)} per run. Allowed: {allowed}")
+    merged = {**saved, **overrides}
+    try:
+        JobSettings.model_validate(merged)
+    except ValueError as exc:
+        raise BackendError(f"Invalid run settings: {exc}") from exc
+    return merged
+
+
 async def tailor_application(
     client: BackendClient,
     jd_text: str,
@@ -61,6 +86,7 @@ async def tailor_application(
     role: str = "",
     wait_seconds: float = 600.0,
     on_progress: ProgressSink | None = None,
+    settings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Start a tailoring run and wait (polling) for it to finish.
 
@@ -75,6 +101,7 @@ async def tailor_application(
         await client.activate_workspace(profile)
         progress("profile", f"Activated profile {profile!r}")
 
+    overrides = dict(settings or {})
     settings_resp = await client.get_settings()
     settings = dict(settings_resp.get("settings") or {})
     # This tool tailors for an application, whose form fields need the expansion that
@@ -85,6 +112,8 @@ async def tailor_application(
         settings["no_cover_letter"] = False
     if pages is not None:
         settings["pages"] = pages
+    if overrides:
+        settings = merge_run_settings(settings, overrides)
 
     metadata = None
     if any((posting_url, company, role)):

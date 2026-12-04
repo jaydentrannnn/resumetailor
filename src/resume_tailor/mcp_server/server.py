@@ -1,7 +1,8 @@
 """stdio MCP entrypoint for Claude Desktop.
 
-This is the only module in ``mcp_server`` that imports the ``mcp`` SDK. Tools live in
-``tools.py`` and stay SDK-free so they can be tested against ``ASGITransport``.
+Only this module, `server_core` and the ``server_*`` area modules import the ``mcp``
+SDK. Tool implementations live in ``tools*.py`` and stay SDK-free so they can be tested
+against ``ASGITransport``.
 
 Hard rules:
 - All logging goes to stderr (stdout is the JSON-RPC channel).
@@ -11,78 +12,18 @@ Hard rules:
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import sys
 from typing import Any
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.fastmcp import Context
 
 from resume_tailor.mcp_server import tools
-from resume_tailor.mcp_server.client import BackendClient, BackendError
+from resume_tailor.mcp_server.server_core import ContextProgress as _ContextProgress
+from resume_tailor.mcp_server.server_core import get_client as _get_client
+from resume_tailor.mcp_server.server_core import mcp
+from resume_tailor.mcp_server.server_core import tool_error as _tool_error
 
-# Stdout is the MCP JSON-RPC channel — never log there.
-logging.basicConfig(
-    level=logging.INFO,
-    stream=sys.stderr,
-    format="%(asctime)s %(levelname)s [resume-tailor-mcp] %(message)s",
-)
 log = logging.getLogger("resume_tailor.mcp_server")
-
-mcp = FastMCP(
-    "resume-tailor",
-    instructions=(
-        "ResumeTailor backend tools: tailor a resume/cover letter/application answers "
-        "for a job posting, then read the resulting artifacts. The web UI must already "
-        "be running (uvicorn). Scope is read-plus-starting-runs — no master-resume "
-        "edits, template installs, or vocabulary-library mutations."
-    ),
-)
-
-#: Process-wide client, created lazily on first tool call (or at startup probe).
-_client: BackendClient | None = None
-
-
-def _get_client() -> BackendClient:
-    """Return the shared BackendClient, creating it from env on first use."""
-    global _client
-    if _client is None:
-        _client = BackendClient.from_env()
-    return _client
-
-
-class _ContextProgress:
-    """Adapt FastMCP ``Context.report_progress`` to the tools ``ProgressSink`` Protocol."""
-
-    def __init__(self, ctx: Context) -> None:
-        """Hold the MCP request context for progress notifications."""
-        self._ctx = ctx
-        self._n = 0
-
-    def __call__(self, stage: str, message: str, **detail: Any) -> None:
-        """Forward one progress event; schedule the async report on the running loop."""
-        self._n += 1
-        # report_progress is async; fire-and-forget on the running event loop.
-        try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(
-                self._ctx.report_progress(
-                    progress=float(self._n),
-                    total=None,
-                    message=f"[{stage}] {message}",
-                )
-            )
-        except RuntimeError:
-            # No running loop (shouldn't happen inside a tool call) — log only.
-            log.info("[%s] %s %s", stage, message, detail)
-
-
-def _tool_error(exc: BaseException) -> str:
-    """Format a BackendError (or unexpected exception) for the MCP host."""
-    if isinstance(exc, BackendError):
-        return str(exc)
-    log.exception("Unexpected MCP tool error")
-    return f"Unexpected error: {exc}"
 
 
 @mcp.tool()
@@ -113,6 +54,7 @@ async def tailor_application(
     company: str = "",
     role: str = "",
     wait_seconds: float = 600.0,
+    settings: dict[str, Any] | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Tailor a resume (and optional cover letter) for a job description.
@@ -121,7 +63,15 @@ async def tailor_application(
     and returns the finished job status including report, expansion, skills, and
     cover letter. If still running when the wait expires, returns job_id so you
     can call get_run to continue. Optional posting_url/company/role attach apply
-    funnel metadata to the run record.
+    funnel metadata to the run record (pass posting_url so send_to_apply can queue it).
+
+    settings overrides the saved run settings for this run only. Allowed keys: pages
+    (1-5), experience / projects (entries to keep, 1-10), effort ("low"|"medium"|
+    "high"), merge (bool: combine bullets after an overflow), no_semantic (bool:
+    keyword-only ranking), cover_letter / no_cover_letter, no_skills, no_facets,
+    no_project_links (bools), fill_target (page fill 0-1), max_bullets_per_entry,
+    include ({"exclude_entries": [entry ids], "gpa": ...}), cover_angles. Anything else is
+    refused; model choice and app settings stay the student's.
     """
     progress = _ContextProgress(ctx) if ctx is not None else None
     try:
@@ -136,6 +86,7 @@ async def tailor_application(
             role=role,
             wait_seconds=wait_seconds,
             on_progress=progress,
+            settings=settings,
         )
     except Exception as exc:
         return {"error": _tool_error(exc)}
@@ -379,14 +330,24 @@ async def list_email_proposals() -> dict[str, Any]:
         return {"error": _tool_error(exc)}
 
 
+# The area modules register their tools on the shared instance when imported.
+from resume_tailor.mcp_server import (  # noqa: E402,F401
+    server_after_send,
+    server_fit,
+    server_mail,
+    server_profile,
+)
+
+
 def main() -> None:
     """Run the MCP server over stdio. Never spawns the ResumeTailor web process."""
     # Sync probe only — do not asyncio.run() here; that would open (and close) a
     # loop before FastMCP's stdio loop starts, and leave a half-used AsyncClient.
     import httpx as _httpx
-    import os
 
-    base = os.environ.get("RESUME_TAILOR_API", "http://127.0.0.1:8000").rstrip("/")
+    from resume_tailor.mcp_server.client import api_base
+
+    base = api_base()
     try:
         from resume_tailor.mcp_server.client import auth_headers
 

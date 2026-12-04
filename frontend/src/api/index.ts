@@ -14,6 +14,8 @@ export * from "./applications";
 export * from "./outcomes";
 export * from "./afterSend";
 export * from "./mailAccount";
+export * from "./mailMessages";
+export * from "./agentConnect";
 export * from "./mailUpdates";
 export * from "./tracker";
 export * from "./pay";

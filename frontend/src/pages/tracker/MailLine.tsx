@@ -32,6 +32,15 @@ export function MailLine() {
             {mail.last_checked
               ? `Email checked ${relativeTime(mail.last_checked)}.`
               : "Email not checked yet."}
+            {mail.every_hours === 0 && (
+              <>
+                {" "}
+                <span className="text-attn">Automatic checks are off, so invites can expire unseen.</span>{" "}
+                <Link to={SETTINGS} className="rt-link">
+                  Turn them on
+                </Link>
+              </>
+            )}
           </span>
         )}
         {!mail.running && (

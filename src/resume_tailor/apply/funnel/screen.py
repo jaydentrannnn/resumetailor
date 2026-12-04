@@ -45,6 +45,15 @@ class ScreenSettings(BaseModel):
             r"security clearance",
         ]
     )
+    # Fit tiers (`fit.py`): they rank and colour postings, never hide one.
+    #: Must-have coverage a posting needs for tier A.
+    tier_a_coverage: float = Field(default=0.7, ge=0.3, le=1.0)
+    #: Years of experience past which a posting is tier C.
+    max_years: int = Field(default=2, ge=0, le=10)
+    #: Title families the student wants (`fit.LANES` keys); empty = any.
+    lanes: list[str] = Field(default_factory=list)
+    #: Admitted to a graduate program after graduating: counts as returning to school.
+    masters_admitted: bool = False
 
 
 class ScreenResult(BaseModel):

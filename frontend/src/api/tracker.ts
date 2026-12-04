@@ -27,6 +27,8 @@ export type TrackerCard = {
   last_update: string;
   /** Pending email updates about this application. */
   proposals: MailProposal[];
+  /** Fit tier (`fit.py`): A, B or C; "" when unknown. */
+  fit_tier?: "A" | "B" | "C" | "";
 };
 
 /** The app's own mailbox check, for the Tracker's email line. */
@@ -36,6 +38,8 @@ export type TrackerMailStatus = {
   last_checked: string;
   last_error: string;
   running: boolean;
+  /** Hours between automatic checks; 0 checks only on request. */
+  every_hours?: number;
 };
 
 export type TrackerBoard = {

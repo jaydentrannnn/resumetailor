@@ -212,14 +212,14 @@ export function ApplicationsTable({
           loading={state.loading}
           error={state.error}
           empty={
-            state.q || state.status ? (
+            state.q || state.status || state.tier ? (
               <>
                 No applications match these filters.{" "}
                 <button
                   type="button"
                   className="rt-link mt-2 block w-full"
                   onClick={() => {
-                    if (state.status) state.change({ status: "" });
+                    if (state.status || state.tier) state.change({ status: "", tier: "" });
                     onClearSearch();
                   }}
                 >

@@ -2806,3 +2806,52 @@ Two fills of the same Intuitive form differed (5 experience entries on one, 1 an
 **Empty after a search.** The In progress empty state reads each switched-on list's last run (`/api/apply/sources/status`) and says whether every list failed, the lists found nothing, the filters removed everything, or every posting was already tracked (`kept` counts tracked ones too). "No postings found" in the status's `error` field is an empty list, not a failure. Found while checking it live: `daily_batch._filter_source` recorded `found` after the location filter, so a list whose postings were all outside your locations read "No postings found"; `found` is now counted before it.
 
 **Connect.** Saving search keys runs one unsaved test search (`POST /api/apply/sources/test`) and keeps the dialog open with the error when it fails.
+## Fit tiers: computed on read, replay gate (2026-12-03)
+
+- `funnel/fit.py` (pure) + `funnel/fit_rows.py`: tier A/B/C from checks (coverage, grad
+  window, sponsorship, experience, seniority, lane, location, work authorization). Any fail
+  → C; no warn and coverage ≥ `tier_a_coverage` → A; else B. Tiers rank and colour, never
+  hide a row. **Deviation from the plan**: fit is worked out when a row is read (cached per
+  row revision + settings/profile digest), not stored on `Application`, so a settings or
+  profile edit re-tiers every row at once, old rows included. `SponsorshipOk` was not
+  extended with "Yes"; the sponsorship check reads the posting text instead.
+- Sponsorship need comes from `applicant_profile.json` (`requires_sponsorship_now/_future`,
+  bool or "Yes"/"No"); unset → "unknown", and a "no sponsorship" posting is then a warn
+  (B), not a fail. The owner's profile has both unset (answers come from the Answer book).
+- Replay (`scripts/evals/fit_replay.py`, on a copy of the owner's data, 265 sent rows):
+  A 33 / B 201 / C 31. Positives (GM Digital Product A; Ramp Frontend, Ramp iOS, 7-Eleven
+  Data Engineer B): **0 of 4 in C — gate passes**. Rejections: 11 of 63 in C (17%; 10% of
+  silent rows); rejection rate inside C 35% vs 24% overall. C reasons: grad window 30,
+  experience 1. A is not yet better than B on rejections (24% vs 22%) — coverage alone
+  does not predict a screen pass; small sample.
+- Data found by the replay: the GM "Digital Product" Workday assessment email had been
+  accepted onto the unsent Workday "ML Engineer Intern" row (a vendor-name mis-match); the
+  replay re-matches every email with `mail_signals.match` against rows sent by status.
+
+## Job mail kept for agents; action items (2026-12-03)
+
+- Why: the owner's eval (265 sent, 0 interviews) found 3 of 4 assessment/HireVue invites
+  expired unseen — the mailbox check ran only on request and nothing surfaced a deadline.
+  Bodies existed only during a check (proposals keep a 500-char excerpt), and a live IMAP
+  fetch over three months dropped the connection, so agents could not query mail on demand.
+- `mail_store` saves every message either path reads (guarded, ≤ 4,000 chars, 180 days) in
+  `app.db` (`mail_messages`, migration 4); `mail_sync.forget` clears it. Save failures are
+  logged and never block ingest.
+- `mail_actions` is pure and recomputed on read. Default due = newest email + 3 days when
+  the text states none; "done" is derived (later outcome event, rejection after, all
+  proposals dismissed) or marked (kv `mail_actions_done`).
+- Classifier gaps found in the owner's mail and fixed: on-demand/one-way/recorded video
+  interview wording; bare "video interview"; Workday rejections ("has been filled", "is no
+  longer available", "decided to pursue other candidates", "decision … not to proceed").
+  The 7-Eleven HireVue was missed because "HireVue" sat inside an "If you need…" sentence
+  that `_stated` skips — the new phrases catch the invite sentence itself.
+- Known follow-up: some Workday HTML emails yield an empty body from `mail_imap._text`.
+- Owner data fix (via the API): mail `every_hours` 0 → 1.
+
+## Job email from an employer's address at its hiring system (2026-12-04)
+
+**What:** `mail_signals._score` now counts an ATS sender whose part before the "@" is the company's name run together (`generalmotors@myworkday.com`, optionally followed by careers/jobs/recruiting/talent/hr) as `TENANT_REASON`, worth +4. It counts toward the "something must point at the row" gate. Vendor rows (company Workday) never get it, and neither do generic senders (`noreply@`) or abbreviations (`gm@`).
+
+**Why:** Workday mail often names neither the company nor the requisition, so GM's rejection matched nothing. GM's confirmation also tied with the company "Further", because "further instructions" in the body counted as "company named" (+3). The tenant address names the employer outright, so it has to outweigh a common-word company name.
+
+**Measured** on the owner's 157 saved job emails (scratch copy): matched 66 → 70 (3 Upbound confirmations and the GM rejection, each verified correct), 0 matches changed to a wrong row, and the remaining ties (GM, RELX, Camping World) now list only that employer's rows.

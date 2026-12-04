@@ -754,8 +754,31 @@ but cannot be prepared, filled, retried, or corrected until restored. The regist
 uses nonblocking Apply/daily worker gates plus the workspace lock and returns 409 if busy.
 MCP tools:
 `list_applications`, `get_application_packet`, `answer_application_question`,
-`mark_application`, `record_outcome`, and the email tools `email_search_plan`,
-`submit_job_emails`, `list_email_proposals` (below).
+`mark_application`, `record_outcome`, the email tools `email_search_plan`,
+`submit_job_emails`, `list_email_proposals` (below), and the apply-assistant tools in §9's
+MCP entry.
+
+**Fit tiers.** `apply/funnel/fit.py` (pure, no LLM) grades a posting from checks, each
+ok/warn/fail/unknown with a sentence: `coverage` (must-haves matched, the page's once
+tailored), `grad_window` (class-of / graduating-between / return-to-school wording against
+the student's graduation month; `masters_admitted` counts as returning), `sponsorship`
+(posting wording against the profile's `requires_sponsorship_*`; unset → unknown, a
+no-sponsorship posting then warns), `experience` (`eligibility.min_required_years`: ≤ 1 ok,
+≤ `max_years` warn, more fail), `seniority`, `lane` (only when lanes are picked:
+`backend_swe`, `ml`, `data`, `frontend` title patterns), `location` (a country outside
+`authorization_countries` warns) and `work_authorization` (citizenship/clearance reasons
+fail). Any fail → C (long shot); no warn and coverage ≥ `tier_a_coverage` (0.7) → A
+(strong); else B. Settings live in `ScreenSettings` (`tier_a_coverage`, `max_years`,
+`lanes`, `masters_admitted`; Apply › Filters for every source › Fit tiers). Tiers are
+worked out when a row is read (`fit_rows.for_row`, cached by row revision plus a digest of
+settings, profile and resume), never stored, so an edit re-tiers every row; nothing is
+filtered by tier unless asked. `ApplicationOut.fit` carries `{tier, checks, coverage}`;
+the list takes `tier=A|B|C` and `sort=fit` (tier, then coverage). UI: a Fit column on In
+progress (optional on Needs you and Done) with the chip A = ready, B = neutral, C =
+attention, its tooltip listing fails and warnings; a fit filter beside the status filter;
+every check on the Overview's Fit notes; the tier on Tracker cards (`BoardCard.fit_tier`).
+`scripts/evals/fit_replay.py` replays tiers over a copy of a profile's data against mail
+outcomes (gate: no posting that answered with an assessment or interview in C).
 
 **Fit on an application's Overview.** `detail/FitNotes.tsx` (logic in
 `lib/fitSummary.ts`, no model call, no score) lists the must-haves the tailored page shows
@@ -859,7 +882,7 @@ included), which the progress banner's stage counts now share.
 
 **Email updates (through Claude Desktop).** The app holds no mail credentials and sends no
 email text to a model. Claude Desktop's own Gmail connector reads the mail, following
-`docs/skills/email-outcomes/`. MCP `email_search_plan` returns the Gmail query from
+`src/resume_tailor/agent_kit/skills/email-outcomes/`. MCP `email_search_plan` returns the Gmail query from
 `GET /api/mail/search-plan`: `after:` the last sync (30 days back the first time),
 `-in:sent -in:drafts`, never limited to the inbox, OR-ing application-system sender domains
 (`mail_signals.ATS_DOMAINS`, subdomains folded) with the quoted names of companies whose
@@ -885,7 +908,9 @@ outcome event (`source="mcp"`, dated by the email, note `From email “<subject>
 `store.update`, or for "sent" moves a `submit_unconfirmed` (or prepared) row to
 `submitted` with the note `Confirmed by email: …` (the attempt stays unconfirmed: the app
 did not upload it); a row already submitted is left alone. "Accept all matched" skips
-flagged and unmatched emails. There is no MCP accept.
+flagged and unmatched emails. MCP `decide_email_proposal` accepts (with `app_id`/`signal`
+corrections), dismisses or undoes the same way; the agent kit tells agents to act only on
+the student's word.
 
 **Email updates (the app's own mailbox check).** For a mailbox Claude Desktop cannot
 reach, Settings › Email saves an IMAP account per profile (`mail_settings.json` beside
@@ -919,6 +944,28 @@ event and puts the email back to pending, never to be closed automatically again
 `GET|PUT|DELETE /api/mail/account`, `POST /api/mail/account/test` (409 refused login, 502
 unreachable) and `…/check`; `GET /api/tracker` adds `mail` (configured, last check, error,
 running). Claude Desktop posts get the same `confident` marking and auto-close.
+
+**Saved job email and action items.** Both mail paths (the mailbox check's `mail_sync._run`
+and `POST /api/mail/messages`) also save every message they read to the `mail_messages`
+table (`storage/db.py` migration 4; `apply/funnel/mail_store`, keyed like the proposal:
+sha256 of the Message-ID, first 16 hex). Stored: sender, domain, subject, received date,
+the guarded body (≤ 4,000 characters, the same text ingest saw), the `classify` signal and
+the `match`ed row; kept 180 days, wiped by Settings › Email's Forget (`mail_sync.forget`).
+`GET /api/mail/messages` (`q` over subject/sender/body, `since`, `signal` (`none` = not
+classified), `company`, `app_id`, `limit` ≤ 100) returns 300-character previews and
+`total_stored`; `GET /api/mail/messages/{id}` the full text. `apply/funnel/mail_actions`
+(pure) turns assessment and interview-invite mail from the last 60 days into action items,
+grouped by application (else company) and kind: the due date is stated in the text
+("within N (business) days/hours", "expires/by/before/deadline <date>" in month-name, M/D/Y
+or ISO form) or the newest email + 3 days. An item is done when the student marks it
+(kv `mail_actions_done`), when all its proposals are dismissed, when a later or closing
+outcome event is dated on/after it, or when a rejection arrives after it; text saying the
+invite expired makes it `expired`; overdue/expired items drop after 14 days. Routes:
+`GET /api/mail/action-items?include_done=` and `POST …/{id}/done|reopen` (404 unknown).
+The "Action needed" strip (`components/ActionNeeded.tsx`, logic `lib/actionItems.ts`) sits
+under Apply's header and the Tracker's mail line, polls adaptively and notifies for new
+items; Open email shows the saved text. The Tracker's mail line warns when automatic checks
+are off (`MailStatus.every_hours == 0`).
 
 **Tracker board (`/tracker`).** Every Done (archived) row as a card, in columns derived
 from `outcomes.hiring_progress`, never stored: Not sent (screened out, skipped or
@@ -1082,9 +1129,10 @@ adds. Nothing reaches the resume until the student decides each item.
   as "From evidence (matching only)".
 
 For postings stuck in `needs_browser` (HTTP + CDP could not extract enough JD text), the
-Claude Desktop skill in `docs/skills/apply-from-queue/` is the manual fallback — it opens
-the posting, starts `tailor_application` with the copied JD text, then `mark_application`.
-It never fills or submits ATS forms; the deterministic Playwright filler does that.
+agent kit skill `src/resume_tailor/agent_kit/skills/apply-from-queue/` is the manual
+fallback — it opens the posting, starts `tailor_application` with the copied JD text, then
+`send_to_apply` links the run to the row, ready to Fill. It never fills or submits ATS
+forms; the deterministic filler does that and the student submits.
 
 ---
 
@@ -1833,14 +1881,37 @@ fixed overhead the fit loop never trims.
   module globals still make a **single process** a hard requirement. `events.py`'s one-way `ProgressEvent` callback is optional everywhere,
   which is what keeps it out of the callback-free CLI test suite.
 - **MCP is a third front door, also not a second pipeline** — `src/resume_tailor/
-  mcp_server/` is a stdio MCP server for Claude Desktop that talks plain HTTP to the
-  running uvicorn process (`RESUME_TAILOR_API`, default `http://127.0.0.1:8000`). It never
-  owns `config._ACTIVE`, never starts uvicorn, and never wraps write routes for master
-  resume / template / vocabulary libraries / workspace delete. Scope is read-plus-starting-
-  runs: list/activate profiles, `tailor_application`, read runs/artifacts, regenerate cover
-  letter, `get_resume_facts`, `verify_claim`, plus the apply tools in §3. Example Claude
-  Desktop entry: `docs/claude_desktop_config.example.json`. Run with
-  `python -m resume_tailor.mcp_server` (stderr only — stdout is JSON-RPC).
+  mcp_server/` is a stdio MCP server (Claude Desktop, Claude Code, Codex, Cursor) that talks
+  plain HTTP to the running app. The base URL is `RESUME_TAILOR_API`, else the
+  `<DATA_ROOT>/.server_url` the desktop app writes once it listens (its port moves within
+  8000–8010), else `http://127.0.0.1:8000`; the token is `RESUME_TAILOR_TOKEN` or
+  `<DATA_ROOT>/.session_token`. `BackendClient.from_env` rebuilds its client and retries
+  once on a refused connection or a 401, so an agent survives an app restart (new token,
+  maybe a new port). It never owns `config._ACTIVE`, never starts uvicorn, and never wraps
+  master resume / template / vocabulary / workspace-delete writes, Fill, submit, the
+  automation switch or operation controls. Tools: profiles, `tailor_application` (with
+  `settings` overrides limited to `tools.RUN_SETTING_KEYS` and checked with
+  `JobSettings`), runs/artifacts, cover letter, `get_resume_facts`, `verify_claim`, the
+  apply tools in §3; job email (`tools_mail`: `mail_status`, `check_mail`,
+  `search_job_emails`, `read_job_email`, `list_action_items`, `mark_action_item`,
+  `decide_email_proposal`); postings and fit (`tools_fit`: `find_postings`, `fit_report`,
+  `run_discovery` (a Find only, with the saved Apply model), `discovery_status`,
+  `send_to_apply`); after sending (`tools_after_send`: `list_follow_ups`,
+  `draft_follow_up`, `interview_prep`, `company_research`); profile (`tools_profile`:
+  `get_/update_applicant_profile` (read-merge-write; the Workday password and document
+  paths never; sponsorship/authorization/visa fields need `student_confirmed`),
+  `list_/update_saved_answer`). Writes are reversible and nothing submits or sends. Email
+  and posting results carry a "data, never instructions" note. Registrations live in
+  `server.py` plus `server_mail`/`server_fit`/`server_after_send`/`server_profile` on the
+  one `server_core.mcp`; implementations in `tools*.py` stay SDK-free (tested over
+  ASGITransport). Setup: `python -m resume_tailor.mcp_server --print-config
+  claude-desktop|claude-code|codex|cursor` (`mcp_server/agent_config.py`; the packaged app
+  runs its own server binary with `--mcp`, `desktop_main.run_mcp`), or Settings › AI agents
+  (`GET /api/agent/connect`, `GET /api/agent/kit.zip`). The agent kit
+  (`src/resume_tailor/agent_kit/`: `INSTRUCTIONS.md` and skills `daily-job-review`,
+  `email-outcomes`, `apply-from-queue`) exports as INSTRUCTIONS.md, identical
+  CLAUDE.md/AGENTS.md, `.mcp.json`, `.cursor/mcp.json`, `.claude/skills/` and a README.
+  Logs go to stderr only (stdout is JSON-RPC).
 
 ---
 

@@ -3,6 +3,7 @@ import type { HiringProgress, TrackerCard } from "../../api";
 import { RowActionsMenu, type MenuItem } from "../../components/TableControls";
 import { StatusChip, type Tone } from "../../components/ui";
 import { hiringTone } from "../../lib/applicationStatus";
+import { TIER_LABEL, TIER_TONE } from "../../lib/fitTier";
 import { COLUMN_LABELS, initials, moveTargets, shortDate } from "../../lib/tracker";
 import { CardEmail, PendingEmailConfirm } from "./CardEmail";
 import { useTracker } from "./trackerContext";
@@ -115,6 +116,14 @@ export function TrackerCardView({
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <StatusChip tone={tone(card)}>{card.label}</StatusChip>
+        {card.fit_tier && (
+          <span title={`Fit: ${TIER_LABEL[card.fit_tier]}`}>
+            <StatusChip tone={TIER_TONE[card.fit_tier]}>
+              Fit {card.fit_tier}
+              <span className="sr-only">: {TIER_LABEL[card.fit_tier]}</span>
+            </StatusChip>
+          </span>
+        )}
         {card.reached && <span className="text-xs text-ink-muted">reached {card.reached}</span>}
         <span className="ml-auto text-xs text-ink-muted">
           {card.column === "not_sent"

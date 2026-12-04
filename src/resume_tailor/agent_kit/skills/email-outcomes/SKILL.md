@@ -10,7 +10,7 @@ Use when the student asks to "check my email for job updates" or similar.
 ## Prerequisites
 
 - ResumeTailor is running (desktop app, uvicorn or `docker compose`)
-- Claude Desktop MCP `resume-tailor` is configured
+- The `resume-tailor` MCP server is connected
 - Claude Desktop's Gmail connector is connected (read access is enough)
 
 ## Steps
@@ -32,6 +32,10 @@ Use when the student asks to "check my email for job updates" or similar.
    Tracker.
 
 `list_email_proposals()` shows what is still waiting, if the student asks.
+
+When the student connected their mailbox in the app (Settings → Email), skip the Gmail
+steps: `check_mail()` reads it directly and returns the action items, and
+`search_job_emails` / `read_job_email` read what it saved.
 
 ## Rules
 

@@ -17,6 +17,7 @@ import { useWorkspaceState } from "../../state/workspaceState";
 import { ApplicationsPanel } from "./ApplicationsPanel";
 import { ApplyHeader } from "./ApplyHeader";
 import { ApplySettingsDrawer } from "./ApplySettingsDrawer";
+import { ActionNeeded } from "../../components/ActionNeeded";
 import { NightlyRunStrip } from "./NightlyRunStrip";
 import { OperationBanner } from "./OperationBanner";
 import { BannerCustomizeDialog } from "./progress/BannerCustomizeDialog";
@@ -135,6 +136,7 @@ export function ApplyPage() {
         sync={op.sync}
         onSettings={() => setDrawerOpen(true)}
       />
+      <ActionNeeded />
       <FullOnly>
         <ProgressBanner
           apply={settings.apply}

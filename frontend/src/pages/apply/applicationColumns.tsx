@@ -28,6 +28,7 @@ import {
 import { GLOSSARY } from "../../lib/glossary";
 import { SkillMatchMeter } from "../../components/SkillMatchMeter";
 import { DetailChip } from "../../components/ui/DetailChip";
+import { FitChip } from "./FitChip";
 import { CapturedBadge } from "../CapturedStubs";
 import type { TableActions } from "./ApplicationsTable";
 import { PostedDate, WaitingSince } from "./PostedDate";
@@ -347,6 +348,13 @@ export function applicationColumns({
     scope === "queue"
       ? [
           {
+            id: "fit",
+            heading: "Fit",
+            sortable: true,
+            className: "w-[9.5rem]",
+            cell: (row: ApplicationRow) => <FitChip fit={row.fit} />,
+          },
+          {
             id: "coverage",
             heading: "Skill match",
             sortable: true,
@@ -461,7 +469,9 @@ export function applicationColumns({
       heading:
         id === "coverage"
           ? "Skill match"
-          : id === "discovered_at"
+          : id === "fit"
+            ? "Fit"
+            : id === "discovered_at"
             ? "Found"
             : id[0].toUpperCase() + id.slice(1),
       sortable: true,
@@ -471,6 +481,8 @@ export function applicationColumns({
           [...new Set(row.sources)].join(", ")
         ) : id === "coverage" ? (
           <SkillMatch row={row} />
+        ) : id === "fit" ? (
+          <FitChip fit={row.fit} />
         ) : id === "discovered_at" ? (
           <span className="font-mono text-xs text-ink-muted">
             {row.discovered_at ? new Date(row.discovered_at).toLocaleDateString() : "—"}
@@ -492,7 +504,7 @@ export function applicationColumns({
   ];
   if (!simple) return columns;
   const kept = columns.filter((column) => column.id !== "ats");
-  // In progress: Match, Company, Job posting, Posted, Status, Next step.
-  const match = kept.find((column) => column.id === "coverage");
-  return match ? [match, ...kept.filter((column) => column !== match)] : kept;
+  // In progress: Fit, Match, Company, Job posting, Posted, Status, Next step.
+  const lead = kept.filter((column) => column.id === "fit" || column.id === "coverage");
+  return [...lead, ...kept.filter((column) => !lead.includes(column))];
 }

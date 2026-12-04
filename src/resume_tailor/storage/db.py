@@ -105,6 +105,25 @@ MIGRATIONS: tuple[str, ...] = (
     DROP TABLE answer_memory;
     ALTER TABLE answer_book RENAME TO answer_memory;
     """,
+    # 4: job email kept on this computer (`apply/funnel/mail_store.py`): the guarded text
+    # of hiring mail the mailbox check or Claude Desktop read, for agents and action items.
+    """
+    CREATE TABLE mail_messages(
+        id TEXT PRIMARY KEY,
+        message_id TEXT NOT NULL,
+        received_on TEXT,
+        sender TEXT NOT NULL DEFAULT '',
+        from_domain TEXT NOT NULL DEFAULT '',
+        subject TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        signal TEXT,
+        app_id TEXT,
+        company TEXT NOT NULL DEFAULT '',
+        role TEXT NOT NULL DEFAULT '',
+        saved_at TEXT NOT NULL
+    );
+    CREATE INDEX ix_mail_received ON mail_messages(received_on);
+    """,
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)

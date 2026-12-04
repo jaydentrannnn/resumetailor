@@ -1127,3 +1127,32 @@ A live run with five synthetic resumes showed where students stall: uploading a 
 **Rejected.** Hiding the mapping controls for good (a wrong section kind still needs them); auto-installing a starter when a Word layout is blocked without the student pressing anything (they may prefer to fix the file); renaming "master resume" everywhere (bullet review and the report use it to tell it apart from the tailored page).
 
 **Impact.** `components/template/SimpleResumeImport.tsx` and `SimpleImportReview.tsx`; `useTemplateContentImport` is now the single import path (the Resume page panel uses it too). A name taken from the filename gets a number when it is taken; a name the user typed still reports a clash. `resumeIsEmpty(null)` is false, so an unloaded resume still gets the question. `import_contact` no longer stores the bare word "LinkedIn" or "GitHub" as an address. The setup resume step no longer blocks Next on a bad contact field (the next step shows and validates it). The job lists step needs one list on when lists are offered. Model roles are shown as "AI for tailoring" and "AI for filling forms"; code and settings keep light and heavy. Not yet seen running: the AI model step on a machine with no key, and a real fill.
+
+## MCP as an apply assistant + agent kit (2026-12-03)
+
+- **Scope widened to reversible writes** (owner decision): mail accept/dismiss/undo, action
+  items done/reopen, profile fields and saved answers, `send_to_apply`, and starting a Find.
+  Still never exposed: Fill, submit, operation controls, the automation switch, master
+  resume / template / vocabulary edits. Sponsorship, authorization and visa profile fields
+  need `student_confirmed=true` (the agent must ask in chat first); the Workday password
+  and document paths are neither read nor written.
+- **Reconnect instead of a fixed URL/token.** The desktop app makes a new token each launch
+  and binds the first free port in 8000–8010, so an MCP process started by an agent went
+  stale after an app restart. The app now writes `<DATA_ROOT>/.server_url` beside
+  `.session_token`; `BackendClient.from_env` re-reads both and retries once on a refused
+  connection or a 401. Tests that inject an ASGI client pass no `reconnect`, so a 401 still
+  surfaces there.
+- **One FastMCP instance in `server_core`**: area modules (`server_mail`, `server_fit`,
+  `server_after_send`, `server_profile`) register on it and `server.py` imports them before
+  `main`, so running any module as `__main__` cannot create a second instance. New tool
+  implementations call the generic `BackendClient.request`; the typed wrappers stay for the
+  original tools and their tests.
+- **Agent kit lives in the package** (`src/resume_tailor/agent_kit/`), not at the repo root,
+  so the installed app can export it (`collect_data_files("resume_tailor")`, package-data
+  globs). It holds only `INSTRUCTIONS.md` + skills; the export writes CLAUDE.md and AGENTS.md
+  as copies of INSTRUCTIONS.md, so the kit never puts a CLAUDE.md into this repo (it would
+  load as an area guide here and trip the pair test). `docs/skills/` moved into it.
+- **Packaged MCP**: the sidecar binary takes `--mcp` (`desktop_main.run_mcp`): sets only the
+  storage folders, imports the server, never binds a port. The spec adds
+  `collect_submodules("mcp")`; the binary is `console=True`, so stdio works.
+- Settings › AI agents is link-only in Simple view, like Browser extension.

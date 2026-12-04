@@ -24,6 +24,7 @@ from resume_tailor.apply.driver import browser_launch
 from resume_tailor.apply.funnel import (
     daily_progress,
     daily_retry,
+    fit_rows,
     packet_fields,
     packet_profile_fields,
     skill_gaps,
@@ -76,6 +77,7 @@ def _application_out(
     *,
     group_size: int = 1,
     list_row: bool = False,
+    fit_ctx: tuple | None = None,
 ) -> ApplicationOut:
     """Convert a store row into the API response model with computed fields.
 
@@ -112,6 +114,7 @@ def _application_out(
 
         payload["screen_label"] = screen_label(app.screen.reasons)
     payload["review_summary"] = store_views.review_summary(app)
+    payload["fit"] = fit_rows.for_row(app, fit_ctx).model_dump()
     from resume_tailor.pipeline import posting_guard
 
     payload["posting_warnings"] = posting_guard.warnings(app.posting_guard)
@@ -542,10 +545,11 @@ def list_applications(
     offset: int = 0,
     q: str = "",
     archive: Literal["active", "archived", "all"] = "all",
-    sort: Literal["posted_at", "status_at", "discovered_at", "archived_at", "company", "role", "location", "status", "coverage", "salary", "ats", "sources"] = "discovered_at",
+    sort: Literal["posted_at", "status_at", "discovered_at", "archived_at", "company", "role", "location", "status", "coverage", "fit", "salary", "ats", "sources"] = "discovered_at",
     direction: Literal["asc", "desc"] = "desc",
     group: Literal["review", "working"] | None = None,
     hiring: str | None = None,
+    tier: Literal["A", "B", "C"] | None = None,
 ) -> ApplicationsListResponse:
     """Search, sort, and page applications within one archive scope.
 
@@ -574,6 +578,9 @@ def list_applications(
             if (progress := outcomes.hiring_progress(row)).closed == hiring
             or (progress.closed is None and progress.stage == hiring)
         ]
+    fit_ctx = fit_rows.context()
+    if tier:
+        matched = [row for row in matched if fit_rows.for_row(row, fit_ctx).tier == tier]
     counts: dict[str, int] = {}
     for item in matched:
         counts[item.status] = counts.get(item.status, 0) + 1
@@ -586,13 +593,15 @@ def list_applications(
         sort=sort,
         direction=direction,
         applications=matched,
+        fit_ctx=fit_ctx,
     )
     index = apply_store.build_index(dict(all_apps))
     outs: list[ApplicationOut] = []
     for row in rows:
         gkey = row.group_key
         group_size = len(index.by_group.get(gkey, [])) if gkey else 1
-        outs.append(_application_out(row, group_size=max(1, group_size), list_row=True))
+        outs.append(_application_out(row, group_size=max(1, group_size), list_row=True,
+                                     fit_ctx=fit_ctx))
     body = ApplicationsListResponse(
         applications=outs,
         counts=counts,

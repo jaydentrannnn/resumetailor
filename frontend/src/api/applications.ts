@@ -135,6 +135,8 @@ export type ApplicationRow = {
   attempts?: import("./outcomes").SubmissionAttempt[];
   /** What to send next, if anything; detail responses only. */
   follow_up?: import("./afterSend").FollowUpState | null;
+  /** Fit tier and the checks behind it (`fit.py`); ranks and colours, never hides. */
+  fit?: ApplicationFit | null;
   screen: {
     passed: boolean;
     coverage: number;
@@ -404,8 +406,34 @@ export type Packet = {
   gaps: Array<Record<string, unknown>>;
 };
 
+/** One fit check: what the posting asks against the student's facts. */
+export type FitCheck = {
+  name:
+    | "coverage"
+    | "grad_window"
+    | "sponsorship"
+    | "experience"
+    | "seniority"
+    | "lane"
+    | "location"
+    | "work_authorization";
+  verdict: "ok" | "warn" | "fail" | "unknown";
+  detail: string;
+};
+
+export type FitTier = "A" | "B" | "C";
+
+export type ApplicationFit = {
+  tier: FitTier;
+  checks: FitCheck[];
+  /** Must-have coverage used (0-1); null before the posting is read. */
+  coverage: number | null;
+};
+
 export type ApplicationListOptions = {
   status?: string;
+  /** Only rows in this fit tier. */
+  tier?: FitTier;
   q?: string;
   archive?: "active" | "archived" | "all";
   /** "review" = rows waiting on the applicant; "working" = everything else. */
@@ -493,6 +521,7 @@ export function listApplications(options: ApplicationListOptions = {}): Promise<
   if (hiring) params.set("hiring", hiring);
   else if (options.status) params.set("status", options.status);
   if (options.q) params.set("q", options.q);
+  if (options.tier) params.set("tier", options.tier);
   if (options.archive) params.set("archive", options.archive);
   if (options.group) params.set("group", options.group);
   if (options.sort) params.set("sort", options.sort);

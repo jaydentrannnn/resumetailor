@@ -13,7 +13,14 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from resume_tailor.apply.funnel import mail_inbox, mail_signals, mail_sync, outcomes, store_models
+from resume_tailor.apply.funnel import (
+    mail_inbox,
+    mail_signals,
+    mail_store,
+    mail_sync,
+    outcomes,
+    store_models,
+)
 from resume_tailor.apply.funnel import store as apply_store
 
 router = APIRouter()
@@ -127,8 +134,11 @@ def search_plan() -> SearchPlan:
 
 @router.post("/api/mail/messages", response_model=MessagesResult)
 def post_messages(body: MessagesRequest) -> MessagesResult:
-    """Read job emails into proposals (nothing is recorded on an application)."""
-    result = mail_inbox.ingest(body.messages, _rows())
+    """Read job emails into proposals (nothing is recorded on an application); their
+    text is also kept for agents and action items (`mail_store`)."""
+    rows = _rows()
+    mail_store.save(body.messages, rows)
+    result = mail_inbox.ingest(body.messages, rows)
     if mail_sync.load().auto_close:
         result.closed = mail_inbox.auto_close()
     return MessagesResult(**result.model_dump(), pending=len(mail_inbox.pending()))

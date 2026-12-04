@@ -37,6 +37,8 @@ if not (SPA / "index.html").is_file():
 datas = [(str(SPA), "frontend/dist")]
 binaries = []
 hiddenimports = collect_submodules("resume_tailor") + collect_submodules("uvicorn")
+# `--mcp` runs the MCP server from this same binary (`desktop_main.run_mcp`).
+hiddenimports += collect_submodules("mcp")
 datas += collect_data_files("resume_tailor")
 for package in ("docx", "docxtpl", "pdfplumber", "pypdfium2", "litellm", "tiktoken"):
     datas += collect_data_files(package)

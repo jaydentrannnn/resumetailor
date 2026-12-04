@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -166,6 +167,32 @@ def test_applications_list_empty(client):
     assert body["applications"] == []
     assert isinstance(body["counts"], dict)
     assert body["total"] == 0
+
+
+def test_applications_list_uses_local_dates_for_inferred_posting_dates(client):
+    c, _q = client
+    found_utc = "2026-11-20T00:17:42+00:00"
+    found_pacific = "2026-11-19T16:17:42-08:00"  # Same instant, different date.
+    found_on = datetime.fromisoformat(found_utc).astimezone().date()
+    for key, found_at, age in (
+        ("fresh", found_utc, 0),
+        ("unknown", found_pacific, None),
+        ("older", found_utc, 1),
+    ):
+        apply_store.upsert(store_models.Application(
+            source="t", source_job_id=key, company="Acme", role="Intern",
+            discovered_at=found_at, age_days=age,
+        ))
+
+    response = c.get("/api/applications", params={"sort": "posted_at", "direction": "desc"})
+    assert response.status_code == 200
+    rows = response.json()["applications"]
+    assert {row["source_job_id"]: (row["posted_at"], row["posted_known"]) for row in rows} == {
+        "fresh": (found_on.isoformat(), True),
+        "unknown": (found_on.isoformat(), False),
+        "older": ((found_on - timedelta(days=1)).isoformat(), True),
+    }
+    assert rows[-1]["source_job_id"] == "older"
 
 
 def test_list_rows_carry_only_the_fill_fields_the_table_reads(client):

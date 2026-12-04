@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from resume_tailor import config
 from resume_tailor.infra import atomic, secret_store
 
-from . import mail_imap, mail_inbox, mail_signals, outcomes, store, store_models
+from . import mail_imap, mail_inbox, mail_signals, mail_store, outcomes, store, store_models
 
 _log = logging.getLogger(__name__)
 
@@ -94,8 +94,10 @@ def set_password(value: str) -> None:
 
 
 def forget() -> Settings:
-    """Remove the account and its password; mail already read stays as proposals."""
+    """Remove the account, its password and the stored email text; mail already read
+    stays as proposals."""
     secret_store.delete(_secret_name())
+    mail_store.clear()
     return update(lambda s: _reset(s))
 
 
@@ -186,6 +188,10 @@ def _run() -> mail_inbox.IngestResult | None:
         return None
     total = mail_inbox.IngestResult()
     apps = list(store.rows_view().values())
+    try:
+        mail_store.save(mails, apps)
+    except Exception:  # The store is for agents and action items; proposals still run.
+        _log.exception("could not store job email")
     for start in range(0, len(mails), mail_inbox.MAX_MESSAGES):
         part = mail_inbox.ingest(mails[start:start + mail_inbox.MAX_MESSAGES], apps,
                                  require_match=True)

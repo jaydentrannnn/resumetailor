@@ -65,7 +65,7 @@ export function DetailChip({
         onFocus={show}
         onBlur={hide}
         onClick={() => (at ? hide() : show())}
-        className="inline-flex cursor-help rounded-sm"
+        className="inline-flex cursor-help items-center rounded-sm"
       >
         <StatusChip
           tone={tone}

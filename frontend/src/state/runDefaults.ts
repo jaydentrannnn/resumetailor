@@ -120,6 +120,10 @@ export const DEFAULT_SETTINGS: JobSettings = {
     screen: {
       allowed_seniority: ["intern", "entry"],
       block_patterns: ["\\bU\\.?S\\.? citizen", "security clearance"],
+      tier_a_coverage: 0.7,
+      max_years: 2,
+      lanes: [],
+      masters_admitted: false,
     },
     eligibility: {
       hard_reject_years: 4,

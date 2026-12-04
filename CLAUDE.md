@@ -20,8 +20,9 @@ is its index. **Grep the notes, never Read a notes file whole; add entries by sh
 append (`>>`), not Read+Edit** (later entries supersede earlier ones; cross-check numbers
 against code). `docs/PLAN.md` is the original phase-by-phase build history — open it only
 when a code comment cites a phase. `README.md` is the user-facing walkthrough (this file
-supersedes it). `docs/skills/apply-from-queue/` is
-the Claude Desktop fallback for `needs_browser` postings.
+supersedes it). `src/resume_tailor/agent_kit/` is the agent project kit (system prompt
++ skills, exported from Settings › AI agents); its `apply-from-queue` skill is the
+fallback for `needs_browser` postings.
 
 ## The architectural invariant
 

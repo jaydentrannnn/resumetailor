@@ -63,6 +63,8 @@ export function useApplicationTable(
     params.get(key("sort")) ??
     (scope === "archive" ? "archived_at" : scope === "review" ? "status_at" : "posted_at");
   const direction: "asc" | "desc" = params.get(key("direction")) === "asc" ? "asc" : "desc";
+  const tierParam = params.get(key("tier")) ?? "";
+  const tier = (["A", "B", "C"] as const).find((t) => t === tierParam) ?? "";
   const selected = useMemo(() => new Set(selection.keys()), [selection]);
   const selectedRows = useMemo(() => [...selection.values()], [selection]);
 
@@ -95,7 +97,7 @@ export function useApplicationTable(
   function change(values: Record<string, string>) {
     sequence.current++;
     // Paging and resizing keep the selection; anything that changes which rows match drops it.
-    if (["status", "sort", "direction"].some((field) => field in values)) clearSelection();
+    if (["status", "tier", "sort", "direction"].some((field) => field in values)) clearSelection();
     if ("status" in values) {
       const prefs = settings.apply.table_prefs ?? {};
       const tab = prefs[scope] ?? { columns: [], status: "" };
@@ -131,6 +133,7 @@ export function useApplicationTable(
       group: scope === "queue" ? "working" : scope === "review" ? "review" : undefined,
       q: q.trim(),
       status: status || undefined,
+      tier: tier || undefined,
       sort,
       direction,
       limit: size,
@@ -143,7 +146,7 @@ export function useApplicationTable(
         setError(null);
         // Rows that were on this very view a moment ago and are gone (moved on, archived)
         // leave the selection; rows on other pages stay.
-        const sig = [q.trim(), status, sort, direction, size, page].join("|");
+        const sig = [q.trim(), status, tier, sort, direction, size, page].join("|");
         const fresh = new Map(result.applications.map((row) => [row.source_job_id, row]));
         const gone = visible.current.sig === sig ? [...visible.current.ids] : [];
         visible.current = { sig, ids: new Set(fresh.keys()) };
@@ -188,6 +191,7 @@ export function useApplicationTable(
     scope,
     q,
     status,
+    tier,
     sort,
     direction,
     size,
@@ -208,6 +212,7 @@ export function useApplicationTable(
     deselect,
     q,
     status,
+    tier,
     page,
     size,
     sort,

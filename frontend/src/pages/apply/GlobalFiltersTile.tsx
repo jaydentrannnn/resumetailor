@@ -7,6 +7,7 @@ import {
   locationPolicySummary,
   shortList,
 } from "../../lib/globalFilters";
+import { fitSettingsSummary } from "../../lib/fitTier";
 import { GlobalFiltersForm } from "./GlobalFiltersForm";
 
 /**
@@ -63,6 +64,7 @@ export function GlobalFiltersTile({
               value: `${apply.max_age_days} day${apply.max_age_days === 1 ? "" : "s"}`,
             },
             { label: "Eligibility", value: eligibilitySummary(apply) },
+            { label: "Fit tiers", value: fitSettingsSummary(apply.screen) },
           ]}
         />
       )}

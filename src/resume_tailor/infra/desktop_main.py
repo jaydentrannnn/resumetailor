@@ -36,6 +36,7 @@ it, and reads ``SHELL <command>`` lines from stdout, for in-app updates
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import secrets
@@ -210,14 +211,33 @@ def _flag_value(args: list[str], flag: str) -> str | None:
     return None
 
 
+def run_mcp(root: Path | None = None) -> int:
+    """The packaged MCP server (``--mcp``), for an AI agent to launch over stdio.
+
+    Only the storage folders are set: the token and URL come from the files the running
+    app wrote there (`security.read_client_token` / `read_server_url`). Never binds a
+    port or starts the app: an MCP process is a client of the one running app.
+    """
+    root = root or app_data_dir()
+    for var, name in _DIR_VARS.items():
+        os.environ.setdefault(var, str(root / name))
+    from resume_tailor.mcp_server.server import main as mcp_main
+
+    mcp_main()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if "--mcp" in args:
+        return run_mcp()
     token = prepare_environment(os.environ, app_data_dir())  # type: ignore[arg-type]
     sock = bind_socket()
     port = sock.getsockname()[1]
 
     import uvicorn
 
+    from resume_tailor.web import security
     from resume_tailor.web import state as web_state
     from resume_tailor.web.app import app
 
@@ -228,6 +248,9 @@ def main(argv: list[str] | None = None) -> int:
             await super().startup(sockets=sockets)
             if self.started:
                 desktop_update.write_line(ready_line(port, token))
+                # The MCP server finds the app here; the port moves within 8000-8010.
+                with contextlib.suppress(OSError):
+                    security.write_server_url(f"http://{HOST}:{port}")
 
     from resume_tailor.infra import desktop_shell, desktop_update
 

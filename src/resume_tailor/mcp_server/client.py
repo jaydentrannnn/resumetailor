@@ -8,6 +8,7 @@ rather than dump a stack trace.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -49,6 +50,20 @@ def _detail(payload: Any) -> str:
     return str(payload)
 
 
+def api_base() -> str:
+    """Where the backend listens: ``RESUME_TAILOR_API``, else the URL the desktop app
+    published (`security.read_server_url`; its port moves within 8000-8010), else the
+    uvicorn default."""
+    from resume_tailor.web.security import read_server_url
+
+    env = os.environ.get("RESUME_TAILOR_API", "").strip()
+    return (env or read_server_url() or DEFAULT_API_BASE).rstrip("/")
+
+
+def _http_from_env() -> httpx.AsyncClient:
+    return httpx.AsyncClient(base_url=api_base(), timeout=30.0, headers=auth_headers())
+
+
 def auth_headers() -> dict[str, str]:
     """The session-token header when the server requires one (`web/security.py`)."""
     from resume_tailor.web.security import HEADER_NAME, read_client_token
@@ -64,15 +79,25 @@ class BackendClient:
     ``ASGITransport(app=app)``) or call ``from_env()`` for production.
     """
 
-    def __init__(self, http: httpx.AsyncClient) -> None:
-        """Wrap an already-configured httpx client (base URL already set)."""
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        *,
+        reconnect: Callable[[], httpx.AsyncClient] | None = None,
+    ) -> None:
+        """Wrap an already-configured httpx client (base URL already set).
+
+        ``reconnect`` builds a fresh client; given, a refused connection or a 401 is
+        retried once on it. The desktop app picks a new token every launch and may
+        move port, so a long-lived MCP process re-reads both instead of failing.
+        """
         self._http = http
+        self._reconnect = reconnect
 
     @classmethod
     def from_env(cls) -> BackendClient:
-        """Build a client against ``RESUME_TAILOR_API`` (default localhost:8000)."""
-        base = os.environ.get("RESUME_TAILOR_API", DEFAULT_API_BASE).rstrip("/")
-        return cls(httpx.AsyncClient(base_url=base, timeout=30.0, headers=auth_headers()))
+        """Build a client against `api_base` with the session token, reconnecting."""
+        return cls(_http_from_env(), reconnect=_http_from_env)
 
     async def aclose(self) -> None:
         """Close the underlying httpx client."""
@@ -88,7 +113,7 @@ class BackendClient:
     ) -> Any:
         """Issue one request; raise ``BackendError`` on connect or HTTP failure."""
         try:
-            response = await self._http.request(method, path, json=json, params=params)
+            response = await self._send(method, path, json=json, params=params)
         except httpx.ConnectError as exc:
             raise BackendError(_BACKEND_DOWN) from exc
         except httpx.HTTPError as exc:
@@ -107,6 +132,33 @@ class BackendClient:
         if "application/json" in content_type:
             return response.json()
         return response.content
+
+    async def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        """One request; on a refused connection or a 401, rebuild the client and retry once."""
+        try:
+            response = await self._http.request(method, path, **kwargs)
+        except httpx.ConnectError:
+            if self._reconnect is None:
+                raise
+            response = None
+        if response is not None and (response.status_code != 401 or self._reconnect is None):
+            return response
+        old, self._http = self._http, self._reconnect()  # type: ignore[misc]
+        await old.aclose()
+        return await self._http.request(method, path, **kwargs)
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        """Any route, for the area tool modules (`tools_mail`, `tools_fit`, ...): the
+        typed wrappers above stay for the original tools and their tests."""
+        clean = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
+        return await self._request(method, path, json=json, params=clean or None)
 
     async def get_config(self) -> dict[str, Any]:
         """GET /api/config — also used as the startup health probe."""

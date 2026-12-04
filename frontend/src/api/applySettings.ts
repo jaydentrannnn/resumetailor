@@ -6,6 +6,14 @@ import type { SourceField } from "./sources";
 export type ScreenSettings = {
   allowed_seniority: string[];
   block_patterns: string[];
+  /** Fit tiers (`fit.py`): must-have coverage a posting needs for tier A (0.3-1). */
+  tier_a_coverage?: number;
+  /** Years of experience past which a posting is tier C. */
+  max_years?: number;
+  /** Title families wanted (`fit.LANES` keys); empty = any. */
+  lanes?: string[];
+  /** Admitted to a graduate program after graduating: counts as returning to school. */
+  masters_admitted?: boolean;
 };
 
 export type BoardAts = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workday";

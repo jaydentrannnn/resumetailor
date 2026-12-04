@@ -43,6 +43,8 @@ from resume_tailor.web import extension
 COOKIE_NAME = "rt_session"
 HEADER_NAME = "x-rt-token"
 TOKEN_FILE_NAME = ".session_token"
+#: The desktop app's base URL beside the token: its port moves within 8000-8010.
+SERVER_URL_FILE_NAME = ".server_url"
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 #: Answered without the token: liveness only, no data (container healthcheck, and the
@@ -83,6 +85,29 @@ def write_token_file(token: str) -> Path:
         handle.write(token)
     tmp.replace(path)
     return path
+
+
+def server_url_file() -> Path:
+    return config.DATA_ROOT / SERVER_URL_FILE_NAME
+
+
+def write_server_url(url: str) -> Path:
+    """Publish where the server listens, for local clients (the MCP server)."""
+    path = server_url_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(url, encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def read_server_url() -> str | None:
+    """The base URL the running server published, or None."""
+    try:
+        value = server_url_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value or None
 
 
 def read_client_token() -> str | None:

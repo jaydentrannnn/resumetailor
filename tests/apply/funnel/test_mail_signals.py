@@ -22,6 +22,22 @@ from resume_tailor.apply.funnel import mail_signals, store_models
         # A rejection that mentions the assessment is still a rejection.
         ("Update", "Thank you for completing the online assessment. Unfortunately we have "
          "decided not to proceed with your application.", "rejected"),
+        # Recorded video steps: the tool is named only in a conditional help line.
+        ("Data Engineer Intern opportunity", "This is a reminder that you have not yet "
+         "submitted your on-demand responses for the Data Engineer Intern opportunity. If "
+         "you need technical assistance, please visit the HireVue Help Center.", "assessment"),
+        ("Next step", "Please record your video interview by Friday.", "assessment"),
+        # Rejection openings seen in real Workday and Greenhouse mail.
+        ("Update on your Application", "After careful consideration, we have chosen to pursue "
+         "a candidate with skills and background which are more closely matched.", "rejected"),
+        ("Thank you for your interest in our position", "At this time Software Engineer I - "
+         "Python, R-52134 is no longer available.", "rejected"),
+        ("Thank you for your interest in Vertex", "After a thorough review the decision has "
+         "been made not to move forward with your candidacy at this time.", "rejected"),
+        ("A position at Cencora has been recently Filled", "The IT Software Development "
+         "Intern that you have expressed interest in has been recently filled.", "rejected"),
+        ("Thanks for your interest", "We've had quite a few applicants and have filled the "
+         "position as a result.", "rejected"),
         ("Jobs picked for you", "New jobs for you: Data Analyst at Acme. We are pleased to "
          "extend an offer of free webinars.", None),
         ("Lunch on Friday?", "Want to grab lunch?", None),
@@ -97,6 +113,22 @@ def test_a_hiring_systems_own_company_is_not_every_email_it_carries():
     expedia = _mail("Expedia <expedia@myworkday.com>", "Thank you for your interest in Expedia Group",
                     "Powered by Workday.")
     assert mail_signals.match(expedia, rows).app_id == "ex"
+
+
+def test_an_employers_name_at_a_hiring_system_points_at_its_row():
+    # GM's Workday mail named neither "General Motors" nor the requisition (2026-12-03).
+    rows = [_app("gm", "General Motors", role="Software Engineer Intern - Digital Product",
+                 ats="workday"),
+            _app("fu", "Further", role="New Grad 2027: AI/Data Engineer", status="ready")]
+    mail = _mail("generalmotors@myworkday.com",
+                 "Your application to 2027 Summer Intern - Digital Product is in!",
+                 "Thanks for applying to GM. A separate email provides further instructions.")
+    found = mail_signals.match(mail, rows)
+    assert found.app_id == "gm" and mail_signals.TENANT_REASON in found.reason
+    careers = _mail("generalmotorscareers@myworkday.com", "Update on your application")
+    assert mail_signals.match(careers, rows).app_id == "gm"
+    for sender in ("noreply@myworkday.com", "generalmotors@example.com", "gm@myworkday.com"):
+        assert mail_signals.match(_mail(sender, "Update on your application"), rows).app_id is None
 
 
 def test_check_flags_a_proposal_that_contradicts_the_record():

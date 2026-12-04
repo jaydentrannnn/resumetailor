@@ -67,6 +67,12 @@ _SIGNALS: tuple[tuple[Signal, re.Pattern[str]], ...] = (
         r"application is no longer active|no longer (?:hiring|recruiting) for|"
         r"(?:position|role|job|opening|requisition)\b.{0,60}?(?:has|have) (?:now )?been filled|"
         r"(?:position|role|job|opening) (?:is now|was) filled|"
+        r"(?:has|have) (?:recently |now )?been (?:recently )?filled|"
+        r"(?:has|have) filled (?:the|this) (?:position|role|opening)|"
+        r"(?:position|role|job|opening|requisition)\b.{0,80}?is no longer available|"
+        r"at this time .{1,100}? is no longer available|"
+        r"(?:chosen|decided|elected) to pursue (?:a|another|other) candidates?|"
+        r"decision (?:has been|was) made (?:not to|to not) (?:proceed|move forward|progress)|"
         r"(?:offer(?:ed)?|extended an offer|made an offer) (?:the (?:position|role) )?to "
         r"(?:another|a different) candidate|(?:choose|chosen|selected) another candidate|"
         r"unable to offer you|will not be progressing|"
@@ -87,7 +93,13 @@ _SIGNALS: tuple[tuple[Signal, re.Pattern[str]], ...] = (
     ("assessment", re.compile(
         r"\b(?:online assessment|coding (?:challenge|assessment|test)|technical assessment|"
         r"take[- ]home|hackerrank|codesignal|codility|hirevue|pymetrics|"
-        r"complete (?:the|an|your|this) (?:assessment|test|challenge))\b",
+        r"complete (?:the|an|your|this) (?:assessment|test|challenge)|"
+        # Recorded video steps (HireVue, ModernHire): the reminder names the tool only
+        # in an "if you need help" line, which counts as conditional.
+        r"on-demand (?:video )?(?:interview|responses|assessment)|"
+        r"(?:recorded|one-way|asynchronous) video (?:interview|responses)|"
+        r"(?:submit|record|complete) your (?:video )?(?:responses|video interview)|"
+        r"video interview)\b",
         re.I)),
     ("sent", re.compile(
         r"\b(?:thank you for (?:applying|your application)|thanks for applying|"
@@ -148,6 +160,8 @@ _STOP = frozenset({"the", "and", "of", "for", "at", "a", "an", "to", "in", "inte
 # text says nothing about who wrote, so it counts only in mail from their own domain.
 _FOOTER_NAMES = frozenset({"linkedin", "indeed", "glassdoor", "facebook", "instagram",
                            "twitter", "youtube", "tiktok"})
+_TENANT_SUFFIXES = ("careers", "jobs", "recruiting", "talent", "hr")
+TENANT_REASON = "company's address at its hiring system"
 
 
 @dataclass
@@ -264,6 +278,14 @@ def _ats_for(domain: str) -> str | None:
                  if domain == host or domain.endswith("." + host)), None)
 
 
+def _tenant(address: str, significant: list[str]) -> bool:
+    """The part before the "@" is the company's name run together, alone or followed by a
+    word like "careers": a hiring system's tenant address for that employer."""
+    joined = "".join(significant)
+    local = re.sub(r"[^a-z0-9]", "", address.lower().rpartition("@")[0])
+    return len(joined) >= 4 and local in {joined, *(joined + s for s in _TENANT_SUFFIXES)}
+
+
 def _score(mail: Mail, app: store_models.Application) -> tuple[int, list[str]]:
     reasons: list[str] = []
     score = 0
@@ -276,6 +298,12 @@ def _score(mail: Mail, app: store_models.Application) -> tuple[int, list[str]]:
     vendor = " ".join(significant) in ATS_DOMAINS.values()
     own_domain = (bool(significant) and len(significant[0]) >= 4 and not vendor
                   and significant[0] in domain.replace("-", ""))
+    # Workday and iCIMS send each employer's mail from its own name at their host
+    # (generalmotors@myworkday.com), often without naming the company in the text. That
+    # address names the employer outright, so it outweighs a company name that is also a
+    # common word ("further instructions" is not the company Further).
+    tenant = (not own_domain and not vendor and _ats_for(domain) is not None
+              and _tenant(sender_parts(mail.sender)[1], significant))
     footer = " ".join(significant) in _FOOTER_NAMES or vendor
     if significant and _phrase_in(company, text_words) and (own_domain or not footer):
         score += 3
@@ -283,6 +311,9 @@ def _score(mail: Mail, app: store_models.Application) -> tuple[int, list[str]]:
     if own_domain:
         score += 2
         reasons.append("company's own mail domain")
+    if tenant:
+        score += 4
+        reasons.append(TENANT_REASON)
     reqs = requisition_ids(app.canonical_key, app.ats)
     if reqs and mentions_any(reqs, mail.head):
         score += 5
@@ -306,8 +337,8 @@ def match(mail: Mail, apps: list[store_models.Application]) -> Match:
         score, reasons = _score(mail, app)
         # A company, its mail domain or the requisition must point at the row; an ATS
         # domain or a role title alone could be anyone's.
-        if score >= 3 and any(r in reasons for r in
-                              ("company named", "company's own mail domain", "requisition id")):
+        if score >= 3 and any(r in reasons for r in ("company named", "company's own mail domain",
+                                                     TENANT_REASON, "requisition id")):
             scored.append((score, app.source_job_id, reasons))
     if not scored:
         return Match(None, "No application matched the sender or the text.")
