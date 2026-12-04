@@ -37,8 +37,9 @@ if not (SPA / "index.html").is_file():
 datas = [(str(SPA), "frontend/dist")]
 binaries = []
 hiddenimports = collect_submodules("resume_tailor") + collect_submodules("uvicorn")
-# `--mcp` runs the MCP server from this same binary (`desktop_main.run_mcp`).
-hiddenimports += collect_submodules("mcp")
+# `--mcp` runs the MCP server from this same binary (`desktop_main.run_mcp`). `mcp.cli` (the
+# `mcp` command) needs typer, which is not installed: importing it failed the v1.33.0 build.
+hiddenimports += collect_submodules("mcp", filter=lambda name: not name.startswith("mcp.cli"))
 datas += collect_data_files("resume_tailor")
 for package in ("docx", "docxtpl", "pdfplumber", "pypdfium2", "litellm", "tiktoken"):
     datas += collect_data_files(package)
