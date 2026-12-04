@@ -35,7 +35,9 @@ export function MailLine() {
             {mail.every_hours === 0 && (
               <>
                 {" "}
-                <span className="text-attn">Automatic checks are off, so invites can expire unseen.</span>{" "}
+                <span className="text-attn">
+                  Automatic checks are off, so invites can expire unseen.
+                </span>{" "}
                 <Link to={SETTINGS} className="rt-link">
                   Turn them on
                 </Link>

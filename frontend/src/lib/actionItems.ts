@@ -40,5 +40,7 @@ export function newActionNotifications(prev: string[] | null, items: ActionItem[
   const seen = new Set(prev);
   return items
     .filter((item) => !seen.has(item.id) && (item.state === "open" || item.state === "overdue"))
-    .map((item) => `${actionKindLabel(item)} from ${actionWho(item)}: ${dueLabel(item).toLowerCase()}`);
+    .map(
+      (item) => `${actionKindLabel(item)} from ${actionWho(item)}: ${dueLabel(item).toLowerCase()}`,
+    );
 }

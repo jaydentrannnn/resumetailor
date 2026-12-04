@@ -52,8 +52,7 @@ export function AgentsSection() {
           </pre>
         </div>
         <p className="mt-2 text-xs text-ink-muted">
-          Keep this app open while the agent works. It reconnects on its own after the app
-          restarts.
+          Keep this app open while the agent works. It reconnects on its own after the app restarts.
         </p>
       </Card>
       <Card

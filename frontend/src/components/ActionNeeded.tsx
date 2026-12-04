@@ -7,7 +7,13 @@ import {
   markActionDone,
   reopenAction,
 } from "../api";
-import { actionKindLabel, actionTone, actionWho, dueLabel, newActionNotifications } from "../lib/actionItems";
+import {
+  actionKindLabel,
+  actionTone,
+  actionWho,
+  dueLabel,
+  newActionNotifications,
+} from "../lib/actionItems";
 import { startAdaptivePoll } from "../lib/adaptivePoll";
 import { notifyIfAllowed } from "../lib/applyNotify";
 import { describe } from "../lib/errors";

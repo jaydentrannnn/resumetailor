@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApplicationFit } from "../api";
-import {
-  TIER_TONE,
-  fitSettingsSummary,
-  sortedChecks,
-  tierChipText,
-  tierReason,
-} from "./fitTier";
+import { TIER_TONE, fitSettingsSummary, sortedChecks, tierChipText, tierReason } from "./fitTier";
 
 const fit = (over: Partial<ApplicationFit> = {}): ApplicationFit => ({
   tier: "B",
@@ -30,11 +24,12 @@ describe("fit tiers", () => {
     expect(fitSettingsSummary({})).toBe(
       "Strong at 70% skill match · long shot past 2 years' experience · any lane",
     );
-    expect(fitSettingsSummary({ lanes: ["ml", "backend_swe"], max_years: 1, tier_a_coverage: 0.8 }))
-      .toBe(
-        "Strong at 80% skill match · long shot past 1 year's experience · " +
-          "lanes: Backend / software, Machine learning / AI",
-      );
+    expect(
+      fitSettingsSummary({ lanes: ["ml", "backend_swe"], max_years: 1, tier_a_coverage: 0.8 }),
+    ).toBe(
+      "Strong at 80% skill match · long shot past 1 year's experience · " +
+        "lanes: Backend / software, Machine learning / AI",
+    );
   });
 
   it("lists problems first", () => {

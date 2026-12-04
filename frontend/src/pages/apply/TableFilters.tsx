@@ -142,8 +142,8 @@ export function TableFilters({
                     : id === "fit"
                       ? "fit"
                       : id === "discovered_at"
-                      ? "found"
-                      : id.replaceAll("_", " ")}
+                        ? "found"
+                        : id.replaceAll("_", " ")}
                 </label>
               ))}
             </div>

@@ -472,8 +472,8 @@ export function applicationColumns({
           : id === "fit"
             ? "Fit"
             : id === "discovered_at"
-            ? "Found"
-            : id[0].toUpperCase() + id.slice(1),
+              ? "Found"
+              : id[0].toUpperCase() + id.slice(1),
       sortable: true,
       className: "w-[10%]",
       cell: (row: ApplicationRow) =>
