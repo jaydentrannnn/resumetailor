@@ -255,13 +255,19 @@ def test_a_fill_is_admitted_ahead_of_tailoring_and_gets_its_wait_back():
     assert tallies[0].total >= 0.1
 
 
-def test_overlapping_waits_count_once():
+def test_overlapping_waits_count_once(monkeypatch):
+    from types import SimpleNamespace
+
     from resume_tailor.infra import wait_clock
 
+    # A clock the test moves: real sleeps overshot the bound on macOS runners.
+    now = [100.0]
+    monkeypatch.setattr(wait_clock, "time", SimpleNamespace(monotonic=lambda: now[0]))
     with wait_clock.track() as tally:
         with wait_clock.waiting():
             with wait_clock.waiting():
-                time.sleep(0.05)
-            time.sleep(0.05)
-    assert 0.09 <= tally.total < 0.3
+                now[0] += 0.05
+            now[0] += 0.05
+        now[0] += 1.0  # after the waits: not counted
+    assert tally.total == pytest.approx(0.1)  # counted twice it would be 0.15
     assert wait_clock.waiting() is not None  # no tally open: a no-op
