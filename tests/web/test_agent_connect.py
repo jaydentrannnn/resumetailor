@@ -39,6 +39,9 @@ def test_windows_desktop_config_path_follows_the_packaged_build(tmp_path, monkey
     (package / "Claude").mkdir(parents=True)
     expected = package / "Claude" / "claude_desktop_config.json"
     assert agent_config._desktop_config_file() == str(expected)
+    moved = tmp_path / "Local" / "Claude-Data" / "claude_abc123"  # newer builds
+    moved.mkdir(parents=True)
+    assert agent_config._desktop_config_file() == str(moved / "claude_desktop_config.json")
 
 
 def test_the_kit_holds_the_prompt_twice_identically_and_the_skills():

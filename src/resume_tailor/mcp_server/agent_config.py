@@ -80,8 +80,13 @@ def _shell(spec: Launch) -> str:
 
 def _desktop_config_file() -> str:
     if sys.platform == "win32":
-        # The packaged (MSIX) build keeps its files in its own package folder, not %APPDATA%.
-        packages = Path(os.environ.get("LOCALAPPDATA", "~")) / "Packages"
+        local = Path(os.environ.get("LOCALAPPDATA", "~"))
+        # The packaged (MSIX) build keeps its files here since late 2026, before that in its
+        # own package folder (still there, empty, after the move), never in %APPDATA%.
+        for folder in sorted((local / "Claude-Data").glob("claude_*")):
+            if folder.is_dir():
+                return str(folder / "claude_desktop_config.json")
+        packages = local / "Packages"
         for package in sorted(packages.glob("Claude_*")):
             if (folder := package / "LocalCache" / "Roaming" / "Claude").is_dir():
                 return str(folder / "claude_desktop_config.json")
