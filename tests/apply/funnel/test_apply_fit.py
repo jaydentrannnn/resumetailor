@@ -44,6 +44,21 @@ def test_low_coverage_is_tier_b_never_hidden():
         ("Open to students returning to school.", "SWE Intern", "warn"),
         ("Class of 2027 graduates welcome.", "Software Engineer I", "ok"),
         ("We hire interns year-round.", "SWE Intern", "unknown"),
+        # The year matches but the month does not.
+        ("BS in Computer Science, graduating December 2027 or later.", "SWE Intern", "fail"),
+        ("A graduation date expected in or after December 2027.", "SWE Intern", "fail"),
+        ("Graduating in December of 2027 or May/June of 2028.", "SWE Intern", "fail"),
+        ("Graduating May 2027 or later.", "SWE New Grad", "ok"),
+        ("Graduating in the 2028 calendar year.", "SWE Intern", "fail"),
+        ("Expected graduation date by Summer 2028.", "SWE Intern", "warn"),
+        ("Preferably graduating in Spring 2028.", "SWE Intern", "warn"),
+        ("Rising seniors enrolled in a CS degree.", "SWE Intern", "fail"),
+        ("Rising seniors and graduate students.", "SWE Intern", "warn"),
+        # A quarter-system June graduate just misses "by May".
+        ("Graduating between December 2026 and May 2027.", "SWE New Grad", "warn"),
+        ("Graduating between May 2026 and December 2026.", "SWE New Grad", "fail"),
+        # A travel policy is not a class-year rule.
+        ("Reimbursed for travel and returning to school/home.", "SWE Intern", "unknown"),
     ],
 )
 def test_the_graduation_window_is_read_from_the_posting(text, role, verdict):

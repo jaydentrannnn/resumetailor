@@ -51,6 +51,9 @@ LANES: dict[str, re.Pattern[str]] = {
 LANE_LABELS = {"backend_swe": "Backend / software", "ml": "Machine learning / AI",
                "data": "Data", "frontend": "Frontend / mobile"}
 
+#: Months past a graduation window that still get a "warn": a quarter-system June
+#: graduate is who a "December to May" new-grad posting means.
+GRAD_GRACE_MONTHS = 2
 _YEAR = r"(20\d\d)"
 _MONTH = (r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?|"
           r"(spring|summer|fall|autumn|winter)")
@@ -60,14 +63,28 @@ _MONTHS = {m: i for i, m in enumerate(
 #: "graduating between December 2027 and June 2028", "expected graduation: Dec 2027 - Jun 2028"
 _GRAD_CUE = (r"(?:graduat\w*|graduation(?: date)?|class of|degree (?:completion|conferral)|"
              r"complet\w* (?:your |a |their )?degree)")
-_WHEN = rf"(?:(?:{_MONTH})\s*,?\s*)?{_YEAR}"
+_WHEN = rf"(?:(?:{_MONTH})\s*,?\s*(?:of\s+)?)?{_YEAR}"
 _GRAD_RANGE = re.compile(
     rf"{_GRAD_CUE}[^.\n]{{0,60}}?{_WHEN}\s*(?:-|–|—|to|through|and|or|until)\s*{_WHEN}", re.I)
+#: "graduating December 2027 or later", "graduation date in or after December 2027"
+_GRAD_FROM = re.compile(
+    rf"{_GRAD_CUE}[^.\n]{{0,60}}?(?:{_WHEN}\s*(?:or|and|&)\s*(?:later|after|beyond)\b|"
+    rf"\b(?:after|no earlier than|from)\s+{_WHEN})", re.I)
+#: A date named as a limit or a wish does not rule out graduating before it.
+_SOFT_DATE = re.compile(r"\b(?:by|before|no later than|prefer\w*|ideally)\b", re.I)
+#: Classes that graduate after the internship, not before it.
+_UNDERCLASS = re.compile(
+    r"\brising (?:sophomores?|juniors?|seniors?)\b|\bpenultimate[- ]year\b", re.I)
+_FINAL_YEAR_TOO = re.compile(
+    r"\b(?:graduating seniors?|recent (?:college )?grad\w*|new grad\w*|final[- ]year|"
+    r"graduate students?|master'?s students?|all current students)\b", re.I)
 _GRAD_ONE = re.compile(rf"{_GRAD_CUE}[^.\n]{{0,40}}?{_WHEN}", re.I)
 _RETURNING = re.compile(
-    r"\b(?:returning to (?:school|your studies|university|campus)|return to (?:school|campus)"
-    r" (?:after|following|in the fall)|continu\w* (?:your )?(?:enrollment|education|studies) "
-    r"(?:after|following|upon)|enrolled .{0,50}?(?:after|following|upon completion of) the "
+    r"\b(?:returning to (?:school(?!/home)|your studies|university|campus|full[- ]time education)|"
+    r"return to (?:school|campus) (?:after|following|in the fall)|"
+    r"continu\w* (?:your |their )?(?:enrollment|education|studies)"
+    r"(?: in (?:an? |your )?(?:\w+ )?program)? (?:after|following|upon)|"
+    r"enrolled .{0,50}?(?:after|following|upon completion of) the "
     r"(?:internship|program|co-?op)|at least one (?:semester|quarter|term) (?:remaining|left)|"
     r"must be (?:a )?current(?:ly enrolled)? student (?:returning|through))\b", re.I)
 _TERM_YEAR = re.compile(r"\b(?:summer|fall|spring|winter)\s+(20\d\d)\b", re.I)
@@ -153,16 +170,34 @@ def grad_window(text: str, role: str, grad_month: str,
         start, end = _ym(found.groups(), 0, end=False), _ym(found.groups(), 3, end=True)
         if start <= mine <= end:
             return "ok", f"Asks for graduates {start[0]}–{end[0]}; you graduate {label}."
+        late = (mine[0] - end[0]) * 12 + mine[1] - end[1]
+        if 0 < late <= GRAD_GRACE_MONTHS:
+            return "warn", (f"Asks for graduation by {end[1]}/{end[0]}; you graduate {label}, "
+                            "just after. Worth applying.")
         return "fail", (f"Asks for graduation between {start[1]}/{start[0]} and "
                         f"{end[1]}/{end[0]}; you graduate {label}.")
+    if found := _GRAD_FROM.search(text):
+        start = _ym(found.groups(), 0 if found.group(3) else 3, end=False)
+        return ("fail" if mine < start else "ok"), (
+            f"Asks for graduation in {start[1]}/{start[0]} or later; you graduate {label}.")
     if (_RETURNING.search(text) or _RETURNING.search(role)) and not masters_admitted:
         term = _TERM_YEAR.search(role) or _TERM_YEAR.search(text)
         if term and mine < (int(term.group(1)), 9):
             return "fail", (f"Wants students returning to school after {term.group(0)}; "
                             f"you graduate {label}.")
         return "warn", f"Wants students returning to school; you graduate {label}."
+    if found := _UNDERCLASS.search(text):
+        return ("warn" if _FINAL_YEAR_TOO.search(text) else "fail"), (
+            f"Wants {found.group(0).lower().rstrip('s')} students; you graduate {label}.")
     if found := _GRAD_ONE.search(text):
         year, _month = _ym(found.groups(), 0, end=True)
+        first = _ym(found.groups(), 0, end=False)
+        if found.group(2) and found.group(2).lower() == "summer":
+            first = (year, 6)  # A June graduate is a summer graduate.
+        soft = _SOFT_DATE.search(text, max(0, found.start() - 30), found.end())
+        if first > mine and not soft:
+            when = f"{first[1]}/{year}" if found.group(1) or found.group(2) else str(year)
+            return "fail", f"Asks for graduation in {when}; you graduate {label}."
         if year == mine[0]:
             return "ok", f"Mentions graduating in {year}; you graduate {label}."
         return "warn", f"Mentions graduating in {year}; you graduate {label}."
