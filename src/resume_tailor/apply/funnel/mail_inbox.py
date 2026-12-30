@@ -128,7 +128,7 @@ def search_since(inbox: Inbox | None = None, *, today: date | None = None) -> st
 
 def ingest(
     messages: list[IncomingMail], apps: list[store_models.Application], *,
-    require_match: bool = False,
+    require_match: bool = False, again: bool = False,
 ) -> IngestResult:
     """Turn new job emails into pending proposals; returns what happened to each.
 
@@ -138,17 +138,23 @@ def ingest(
     received your application"): each application gets one, often several roles at one
     company could match, and none of it is news. The exception is the one application it
     names whose submit the app could not confirm; that email confirms it.
+
+    ``again`` reads emails seen before that led to no proposal once more (the reader or
+    the classifier improved); one that already has a proposal, decided or not, is left.
     """
     result = IngestResult()
     with _LOCK:
         inbox = load()
         seen = set(inbox.seen)
+        done = {p.message_id for p in inbox.proposals} if again else set(seen)
         for message in messages[:MAX_MESSAGES]:
-            if message.message_id in seen:
+            if message.message_id in done:
                 result.already_seen += 1
                 continue
-            seen.add(message.message_id)
-            inbox.seen.append(message.message_id)
+            done.add(message.message_id)
+            if message.message_id not in seen:
+                seen.add(message.message_id)
+                inbox.seen.append(message.message_id)
             signal = mail_signals.classify(message.subject, message.body)
             if signal is None:
                 result.ignored += 1

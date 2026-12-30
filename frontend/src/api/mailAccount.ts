@@ -25,6 +25,8 @@ export type MailAccount = {
   running: boolean;
   /** Pending rejections automatic closing would record now. */
   confident_pending: number;
+  /** Domains and addresses never read or shown to an AI agent. */
+  blocked_senders: string[];
 };
 
 export type MailAccountWrite = {
@@ -35,6 +37,8 @@ export type MailAccountWrite = {
   password: string;
   every_hours: number;
   auto_close: boolean;
+  /** Left out, the saved list stays. */
+  blocked_senders?: string[];
 };
 
 /** Hours the Settings page offers between checks (`mail_sync.CHECK_EVERY`). */

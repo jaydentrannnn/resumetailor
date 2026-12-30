@@ -5,7 +5,13 @@ from __future__ import annotations
 
 import threading
 
-from resume_tailor.apply.funnel import mail_imap, mail_inbox, mail_sync, store_models
+from resume_tailor.apply.funnel import (
+    mail_imap,
+    mail_inbox,
+    mail_store,
+    mail_sync,
+    store_models,
+)
 from resume_tailor.apply.funnel import store as apply_store
 from resume_tailor.web.routes import mail_account
 
@@ -130,3 +136,19 @@ def test_the_tracker_shows_the_mailbox_and_the_automatic_closes_with_undo(client
     assert c.get("/api/tracker").json()["auto_closed"] == []
     assert c.post(f"/api/mail/proposals/{closed[0]['id']}/undo").status_code == 409
     assert c.post("/api/mail/proposals/nope/undo").status_code == 404
+
+
+def test_blocked_senders_are_saved_kept_and_dropped_from_saved_mail(client):
+    c, _q = client
+    mail_store.save([mail_inbox.IncomingMail(message_id="b", sender="alerts@bank.example",
+                                             subject="Trade offer", body="Filled.")], [])
+    saved = c.put("/api/mail/account", json={**ACCOUNT, "password": "pw",
+                                             "blocked_senders": ["@Bank.example"]})
+    assert saved.json()["blocked_senders"] == ["bank.example"]
+    assert mail_store.count() == 0
+    kept = c.put("/api/mail/account", json={**ACCOUNT, "every_hours": 6})  # not sent: kept
+    assert kept.json()["blocked_senders"] == ["bank.example"]
+    wrong = c.put("/api/mail/account", json={**ACCOUNT, "blocked_senders": ["bank"]})
+    assert wrong.status_code == 422 and "bank" in wrong.json()["detail"]
+    assert c.put("/api/mail/account", json={**ACCOUNT, "blocked_senders": []}).json()[
+        "blocked_senders"] == []

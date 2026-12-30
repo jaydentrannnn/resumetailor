@@ -125,6 +125,67 @@ def test_fetch_reads_hiring_mail_read_only_and_never_bodies_of_other_mail(fake):
     assert sum(m.message_id == "<r1@acme>" for m in mails) == 1
 
 
+def test_a_blank_or_stub_plain_part_gives_way_to_the_html_one():
+    def both(plain, html):
+        msg = EmailMessage()
+        msg.set_content(plain)
+        msg.add_alternative(html, subtype="html")
+        return mail_imap._text(msg)
+    html = "<p>Please confirm your co-op availability by December 8 so we can plan.</p>"
+    assert both(" \n", html).startswith("Please confirm your co-op availability")
+    assert "December 8" in both("View this email in your browser.", html)
+    letter = "Thank you for applying. " * 20
+    assert both(letter, html + "<p>x</p>" * 400).startswith("Thank you for applying.")
+
+
+def test_list_headers_shows_what_the_filter_passes_over_without_reading_it(fake):
+    listed = mail_imap.list_headers(ACCOUNT, "secret", since=date(2026, 9, 23),
+                                    before=date(2026, 10, 30), companies=["Globex"],
+                                    block=["hackerrank.com"])
+    calls = fake.instances[0].calls
+    assert {c[0] for c in calls} <= _ALLOWED
+    assert all("HEADER.FIELDS" in c[3] for c in calls if c[1:2] == ("FETCH",))
+    search = next(c for c in calls if c[1:2] == ("SEARCH",))
+    assert search[2] == (None, "SINCE", "23-Sep-2026", "BEFORE", "30-Oct-2026")
+    assert {m.subject: m.picked_up for m in listed.messages} == {
+        "Your application to Acme": True, "Big sale this weekend": False, "Next steps": True}
+    assert (listed.total, listed.blocked) == (3, 1)
+    cut = mail_imap.list_headers(ACCOUNT, "secret", since=date(2026, 9, 23), limit=1)
+    assert len(cut.messages) == 1 and cut.total == 4
+    [sale] = mail_imap.list_headers(ACCOUNT, "secret", since=date(2026, 9, 23),
+                                    q="SALE").messages
+
+    opened = mail_imap.read_one(ACCOUNT, "secret", sale.id)
+    assert (opened.message_id, opened.body) == ("<s1@store>", "Everything 20% off.")
+    assert {c[0] for c in fake.instances[-1].calls} <= _ALLOWED
+    with pytest.raises(mail_imap.MailNotFound, match="blocked"):
+        mail_imap.read_one(ACCOUNT, "secret", sale.id, block=["store.example"])
+
+
+def test_read_one_refuses_ids_it_did_not_list(fake):
+    sent = mail_imap._listed_id(b"Sent", b"77", b"4")  # not a readable folder
+    moved = mail_imap._listed_id(b"INBOX", b"1", b"2")  # the folder was rebuilt
+    ranged = mail_imap._listed_id(b"INBOX", b"77", b"1:*")
+    for bad in (sent, moved, ranged, "nonsense", ""):
+        with pytest.raises(mail_imap.MailNotFound):
+            mail_imap.read_one(ACCOUNT, "secret", bad)
+
+
+@pytest.mark.parametrize(
+    ("sender", "expected"),
+    [
+        ("Fidelity <alerts@mail.fidelity.com>", True),
+        ("Fidelity Careers <careers@fidelity.com>", False),  # The student may apply there.
+        ("noreply@careers.fidelity.com", False),
+        ("Fidelity <x@notfidelity.com>", False),
+        ("Deals <deals@trips.example>", True),  # A whole address.
+        ("Help <help@trips.example>", False),
+    ],
+)
+def test_blocked_hides_a_domain_but_not_its_careers_team(sender, expected):
+    assert mail_imap.blocked(sender, ["fidelity.com", "deals@trips.example"]) is expected
+
+
 def test_a_refused_login_and_an_unreachable_server_are_told_apart(fake):
     with pytest.raises(mail_imap.MailAuthError, match="username or password"):
         mail_imap.fetch(ACCOUNT, "wrong", since=date(2026, 9, 23))

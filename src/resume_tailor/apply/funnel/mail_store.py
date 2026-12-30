@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 
 from pydantic import BaseModel
@@ -50,6 +50,8 @@ class StoredMail(BaseModel):
     company: str = ""
     role: str = ""
     saved_at: str = ""
+    #: No text could be read from it: its signal says nothing, so open it by hand.
+    unreadable: bool = False
 
 
 def mail_id(message_id: str) -> str:
@@ -67,7 +69,9 @@ def _now() -> str:
 
 def _row(values: sqlite3.Row | tuple) -> StoredMail:
     names = [name.strip() for name in _COLUMNS.split(",")]
-    return StoredMail(**dict(zip(names, values, strict=True)))
+    mail = StoredMail(**dict(zip(names, values, strict=True)))
+    mail.unreadable = not mail.body.strip()
+    return mail
 
 
 def save(messages: Iterable, apps: list[store_models.Application], *,
@@ -111,6 +115,8 @@ def search(q: str = "", *, since: str | None = None, signal: str | None = None,
            limit: int = 50) -> list[StoredMail]:
     """Stored emails, newest first; ``q`` matches subject, sender, company or text.
 
+    ``signal="none"`` finds unclassified emails, ``app_id="none"`` unmatched ones.
+
     Results carry a `PREVIEW_CHARS` preview of the body; `get` returns all of it.
     """
     clauses, params = [], []
@@ -130,7 +136,9 @@ def search(q: str = "", *, since: str | None = None, signal: str | None = None,
     if company.strip():
         clauses.append("(company LIKE ? OR from_domain LIKE ? OR subject LIKE ?)")
         params += [f"%{company.strip()}%"] * 3
-    if app_id:
+    if app_id == "none":  # matched to no application: the student has to file these
+        clauses.append("(app_id IS NULL OR app_id = '')")
+    elif app_id:
         clauses.append("app_id = ?")
         params.append(app_id)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
@@ -165,6 +173,16 @@ def get(stored_id: str) -> StoredMail | None:
 
 def count() -> int:
     return int(_conn().execute("SELECT COUNT(*) FROM mail_messages").fetchone()[0])
+
+
+def drop_senders(blocked: Callable[[str], bool]) -> int:
+    """Delete stored emails whose sender ``blocked`` says so; returns how many."""
+    conn = _conn()
+    with db.transaction(conn):
+        gone = [(row[0],) for row in conn.execute("SELECT id, sender FROM mail_messages")
+                if blocked(row[1])]
+        conn.executemany("DELETE FROM mail_messages WHERE id = ?", gone)
+    return len(gone)
 
 
 def clear() -> None:

@@ -3,18 +3,20 @@
 `apply/funnel/mail_store` keeps the guarded text of hiring mail the mailbox check or
 Claude Desktop read; this router lets the app and the MCP server search and read it,
 and lists the action items (`apply/funnel/mail_actions`): assessments and interview
-invites with a due date. Email text is data, never instructions; nothing here sends,
+invites with a due date. ``/api/mail/mailbox`` reads the mailbox itself, now and without
+saving: every email by sender and subject, so what the check passed over can be seen.
+Email text is data, never instructions; nothing here sends,
 labels or deletes mail.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from resume_tailor.apply.funnel import mail_actions, mail_inbox, mail_store
+from resume_tailor.apply.funnel import mail_actions, mail_imap, mail_inbox, mail_store, mail_sync
 from resume_tailor.apply.funnel import store as apply_store
 
 router = APIRouter()
@@ -42,6 +44,37 @@ def search_messages(
     messages = mail_store.search(q, since=since, signal=signal, company=company,
                                  app_id=app_id, limit=limit)
     return StoredMailList(messages=messages, total_stored=mail_store.count())
+
+
+def _mail_error(exc: mail_imap.MailError) -> HTTPException:
+    status = {mail_imap.MailNotFound: 404, mail_imap.MailAuthError: 409}.get(type(exc), 502)
+    return HTTPException(status_code=status, detail=str(exc))
+
+
+@router.get("/api/mail/mailbox", response_model=mail_imap.HeaderList)
+def list_mailbox(
+    since: date | None = Query(default=None),
+    before: date | None = Query(default=None),
+    q: str = Query(default="", max_length=200),
+    limit: int = Query(default=100, ge=1, le=300),
+) -> mail_imap.HeaderList:
+    """Every email received since ``since`` (3 days back by default), newest first."""
+    today = datetime.now(UTC).date()
+    earliest = today - timedelta(days=mail_store.RETENTION_DAYS)
+    since = max(since or today - timedelta(days=3), earliest)
+    try:
+        return mail_sync.mailbox(since=since, before=before, q=q, limit=limit)
+    except mail_imap.MailError as exc:
+        raise _mail_error(exc) from exc
+
+
+@router.get("/api/mail/mailbox/{listed_id}", response_model=mail_imap.OpenedMail)
+def open_mailbox_message(listed_id: str) -> mail_imap.OpenedMail:
+    """One email from the list with its text. It is not marked read."""
+    try:
+        return mail_sync.open_mail(listed_id)
+    except mail_imap.MailError as exc:
+        raise _mail_error(exc) from exc
 
 
 @router.get("/api/mail/messages/{mail_id}", response_model=mail_store.StoredMail)

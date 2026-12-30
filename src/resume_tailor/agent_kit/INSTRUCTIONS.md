@@ -27,8 +27,16 @@ says it can't reach it, ask the student to open ResumeTailor and try again.
    within two days: company, step (assessment, video interview, scheduling) and the due
    date. Use `read_job_email` for the link to the step. If `mail_status` says automatic
    checks are off, tell the student once. Invites expire unseen when checks are off.
-2. **Email updates.** `list_email_proposals`. Summarize rejections and invites in one line
-   each. With the student's ok, `decide_email_proposal` (accept or dismiss).
+2. **Email updates.** First look over the whole mailbox: `list_mailbox` shows every email's
+   sender and subject since the last review, also what the app's filter passed over
+   (`picked_up=false`). Open anything about a job with `read_mailbox_email`, and any email
+   marked `unreadable`. Leave private mail closed and don't mention it. Then
+   `list_email_proposals`. Summarize rejections and invites in one line
+   each. With the student's ok, `decide_email_proposal` (accept or dismiss). Then check
+   the matching: `search_job_emails(app_id="none")` lists hiring emails tied to no
+   application; find each one's row with `list_applications(q=<company>)`. Flag any
+   matched email whose employer differs from its row's `company`. Propose fixes in one
+   table and change nothing without a yes.
 3. **What to apply to.** `find_postings(tier="A")`, then tier B. For each posting you'd
    suggest, `fit_report` and give the reason in one line. Tier C postings stay listed:
    say why each one is a long shot, and let the student choose.

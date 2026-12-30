@@ -922,7 +922,15 @@ moves, copies or deletes. It skips sent, drafts and trash folders, searches `UID
 SINCE`, and reads headers first; a body (first 300 KB) is fetched only when the sender is
 an application or hiring system (`ATS_DOMAINS`, `HIRING_HOSTS`: assessment and scheduling
 tools), a company of a prepared or sent application appears in the sender or subject, or
-the subject has job words. HTML goes through `fetch_jd.extract_fragment_text` and
+the subject has job words. A plain-text part that is blank or a stub gives way to the HTML
+one. `list_headers` and `read_one` (`GET /api/mail/mailbox[/{id}]`, MCP `list_mailbox` /
+`read_mailbox_email`) read the mailbox live and save nothing: every message by sender and
+subject with `picked_up` (what the filter chose), and one message's text, so an agent can
+catch what the filter missed. `Settings.blocked_senders` (Settings › Email › Hide mail
+from) leaves domains or addresses out of all of it and deletes their stored copies; a
+blocked domain's careers address still gets through. Raising `mail_sync.READER_VERSION`
+makes the next check read again from the first application sent, giving emails that led
+to no proposal a second look. HTML goes through `fetch_jd.extract_fragment_text` and
 `posting_guard.guard`, capped at 4,000 characters; the key is the Message-ID, else
 `imap:<folder>:<uidvalidity>:<uid>`. `apply/funnel/mail_sync` runs one check at a time
 (the first tick after startup, then every 1/3/6/12 hours, or Check now; `web/app.py`'s

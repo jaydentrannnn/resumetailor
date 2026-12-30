@@ -219,13 +219,18 @@ async def answer_application_question(
 async def list_applications(
     status: str | None = None,
     limit: int = 20,
+    q: str = "",
 ) -> dict[str, Any]:
-    """List tracked applications newest-first with per-status counts."""
+    """List tracked applications newest-first with per-status counts.
+
+    q searches company, role and location, e.g. a company named in a job email.
+    """
     try:
         return await tools.list_applications(
             _get_client(),
             status=status,
             limit=limit,
+            q=q,
         )
     except Exception as exc:
         return {"error": _tool_error(exc)}

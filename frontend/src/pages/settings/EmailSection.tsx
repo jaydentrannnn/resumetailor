@@ -10,6 +10,7 @@ import { Button, Card, Skeleton, SettingRow, Switch } from "../../components/ui"
 import { describe } from "../../lib/errors";
 import { relativeTime } from "../../lib/sources";
 import { useToast } from "../../lib/toast";
+import { BlockedSenders } from "./BlockedSenders";
 import { EmailAccountForm } from "./EmailAccountForm";
 
 const POLL_MS = 2000;
@@ -58,7 +59,9 @@ export function EmailSection() {
   }
   const configured = Boolean(account.host);
 
-  async function patch(change: Partial<Pick<MailAccount, "every_hours" | "auto_close">>) {
+  async function patch(
+    change: Partial<Pick<MailAccount, "every_hours" | "auto_close" | "blocked_senders">>,
+  ) {
     if (!account) return;
     const next = { ...account, ...change };
     setAccount(next);
@@ -71,6 +74,7 @@ export function EmailSection() {
           password: "",
           every_hours: next.every_hours,
           auto_close: next.auto_close,
+          ...(change.blocked_senders && { blocked_senders: change.blocked_senders }),
         }),
       );
     } catch (err) {
@@ -108,7 +112,7 @@ export function EmailSection() {
       </Card>
       <Card
         title="Checking"
-        description="Only email from hiring systems or companies you applied to is read past its subject line."
+        description="Checks read past the subject line only for email that looks like hiring mail. An AI agent you connect can list every email's sender and subject, and open one."
       >
         <SettingRow label="Check every" layout="action">
           <select
@@ -143,6 +147,12 @@ export function EmailSection() {
             onChange={(on) => void patch({ auto_close: on })}
           />
         </SettingRow>
+        <BlockedSenders
+          key={account.blocked_senders.join()}
+          senders={account.blocked_senders}
+          disabled={!configured}
+          onSave={(blocked_senders) => patch({ blocked_senders })}
+        />
         <SettingRow
           label="Last check"
           description={account.last_error ? undefined : lastCheck(account)}

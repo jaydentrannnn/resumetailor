@@ -424,9 +424,11 @@ async def list_applications(
     *,
     status: str | None = None,
     limit: int = 20,
+    q: str = "",
 ) -> dict[str, Any]:
-    """List tracked applications newest-first with per-status counts."""
-    return await client.list_applications(status=status, limit=limit)
+    """List tracked applications newest-first with per-status counts; ``q`` searches
+    company, role and location."""
+    return await client.list_applications(status=status, limit=limit, q=q)
 
 
 async def get_application(client: BackendClient, source_job_id: str) -> dict[str, Any]:

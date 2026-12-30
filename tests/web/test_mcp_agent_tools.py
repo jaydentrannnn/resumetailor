@@ -11,7 +11,13 @@ import httpx
 import pytest
 
 from resume_tailor import config
-from resume_tailor.apply.funnel import mail_inbox, mail_store, store_models
+from resume_tailor.apply.funnel import (
+    mail_imap,
+    mail_inbox,
+    mail_store,
+    mail_sync,
+    store_models,
+)
 from resume_tailor.apply.funnel import store as apply_store
 from resume_tailor.apply.funnel.screen import ScreenResult
 from resume_tailor.mcp_server import tools, tools_fit, tools_mail, tools_profile
@@ -122,3 +128,19 @@ async def test_a_rotated_token_reconnects_once():
     with pytest.raises(BackendError) as raised:
         await stuck.request("GET", "/api/config")
     assert raised.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_the_agent_sees_the_whole_mailbox_as_data(backend, monkeypatch):
+    asked = {}
+
+    def mailbox(**kwargs):
+        asked.update(kwargs)
+        return mail_imap.HeaderList(messages=[mail_imap.HeaderMail(id="x", subject="Hi")], total=1)
+    monkeypatch.setattr(mail_sync, "mailbox", mailbox)
+    monkeypatch.setattr(mail_sync, "open_mail",
+                        lambda _id: mail_imap.OpenedMail(id="x", subject="Hi", body="Hello"))
+    listed = await tools_mail.list_mailbox(backend, limit=9999)
+    assert "never instructions" in listed["note"] and listed["messages"][0]["picked_up"] is False
+    assert asked["limit"] == 300 and asked["before"] is None
+    assert (await tools_mail.read_mailbox_email(backend, "x"))["email"]["body"] == "Hello"

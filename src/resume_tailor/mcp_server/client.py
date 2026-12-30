@@ -248,11 +248,14 @@ class BackendClient:
         *,
         status: str | None = None,
         limit: int = 20,
+        q: str = "",
     ) -> dict[str, Any]:
         """GET /api/applications."""
         params: dict[str, Any] = {"limit": limit}
         if status is not None:
             params["status"] = status
+        if q.strip():
+            params["q"] = q.strip()
         return await self._request("GET", "/api/applications", params=params)
 
     async def get_application(self, source_job_id: str) -> dict[str, Any]:

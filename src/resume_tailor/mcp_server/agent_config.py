@@ -80,6 +80,11 @@ def _shell(spec: Launch) -> str:
 
 def _desktop_config_file() -> str:
     if sys.platform == "win32":
+        # The packaged (MSIX) build keeps its files in its own package folder, not %APPDATA%.
+        packages = Path(os.environ.get("LOCALAPPDATA", "~")) / "Packages"
+        for package in sorted(packages.glob("Claude_*")):
+            if (folder := package / "LocalCache" / "Roaming" / "Claude").is_dir():
+                return str(folder / "claude_desktop_config.json")
         return str(Path(os.environ.get("APPDATA", "~")) / "Claude" / "claude_desktop_config.json")
     if sys.platform == "darwin":
         return "~/Library/Application Support/Claude/claude_desktop_config.json"

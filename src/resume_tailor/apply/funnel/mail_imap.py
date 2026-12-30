@@ -12,14 +12,21 @@ sender is an application or hiring system (`mail_signals.ATS_DOMAINS`, `HIRING_H
 it names a company the student applied to, or its subject reads like hiring mail.
 Bodies are reduced to guarded plain text (`posting_guard`), capped like a Claude
 Desktop post, and handed to `mail_inbox.ingest`; nothing raw is kept.
+
+That filter can miss hiring mail, so `list_headers` lists every message (sender, subject,
+date) and `read_one` opens one, for the student's agent to look over; neither saves
+anything. Senders the student blocked (`blocked`) are left out of all three.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import contextlib
 import email
 import email.policy
 import imaplib
+import json
 import logging
 import re
 import ssl
@@ -41,6 +48,10 @@ TIMEOUT_SECONDS = 30
 BODY_BYTES = 300_000
 #: Most bodies one check fetches.
 MAX_BODIES = 2000
+#: Characters of text `read_one` returns.
+READ_CHARS = 8000
+#: A plain-text part shorter than this may only say "view this email as HTML".
+_STUB_CHARS = 200
 _BATCH = 200
 _STARTTLS_PORT = 143
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -60,6 +71,12 @@ _JOB_SUBJECT = re.compile(
 )
 
 
+#: A blocked company's own hiring mail still gets through: "careers@", "Acme Recruiting".
+_CAREERS = re.compile(
+    r"career|recruit|talent|hiring|university|campus|staffing|workday|human resources|"
+    r"(?<![a-z])(?:jobs?|hr)(?![a-z])", re.I)
+
+
 class MailAccount(BaseModel):
     host: str = Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9.-]+$")
     port: int = Field(default=993, ge=1, le=65535)
@@ -76,6 +93,37 @@ class MailAuthError(MailError):
 
 class MailConnectError(MailError):
     pass
+
+
+class MailNotFound(MailError):
+    pass
+
+
+class HeaderMail(BaseModel):
+    """One message as `list_headers` shows it."""
+
+    id: str
+    message_id: str = ""
+    sender: str = ""
+    subject: str = ""
+    received_on: str | None = None
+    folder: str = ""
+    #: The automatic check reads this one too (`wanted`).
+    picked_up: bool = False
+
+
+class HeaderList(BaseModel):
+    #: Newest first.
+    messages: list[HeaderMail] = Field(default_factory=list)
+    #: Messages found before ``limit`` cut the list.
+    total: int = 0
+    #: Messages left out because the student blocked their sender.
+    blocked: int = 0
+
+
+class OpenedMail(HeaderMail):
+    date: str = ""
+    body: str = ""
 
 
 class _Box:
@@ -105,9 +153,11 @@ class _Box:
         _, value = self._imap.response("UIDVALIDITY")
         return (value or [b""])[0] or b""
 
-    def search_since(self, since: date) -> list[bytes]:
-        day = f"{since.day:02d}-{_MONTHS[since.month - 1]}-{since.year}"
-        status, data = self._imap.uid("SEARCH", None, "SINCE", day)
+    def search_since(self, since: date, before: date | None = None) -> list[bytes]:
+        terms = ["SINCE", _imap_day(since)]
+        if before is not None:
+            terms += ["BEFORE", _imap_day(before)]
+        status, data = self._imap.uid("SEARCH", None, *terms)
         return (data[0] or b"").split() if status == "OK" and data else []
 
     def fetch(self, uids: list[bytes], spec: str) -> list[tuple[bytes, bytes]]:
@@ -123,6 +173,10 @@ class _Box:
     def logout(self) -> None:
         with contextlib.suppress(imaplib.IMAP4.error, OSError):  # Already gone.
             self._imap.logout()
+
+
+def _imap_day(day: date) -> str:
+    return f"{day.day:02d}-{_MONTHS[day.month - 1]}-{day.year}"
 
 
 def _quote(name: bytes) -> str:
@@ -176,10 +230,42 @@ def wanted(sender: str, subject: str, companies: list[list[str]]) -> bool:
     return False
 
 
+def blocked(sender: str, senders: Iterable[str]) -> bool:
+    """Whether the student blocked ``sender``: an address, or a domain with its
+    subdomains. Mail from a blocked domain's careers team still gets through, since the
+    student may have applied there; block that address itself to stop it."""
+    name, address = mail_signals.sender_parts(sender)
+    address = address.lower()
+    local, _, domain = address.rpartition("@")
+    hit = False
+    for entry in senders:
+        if "@" in entry:
+            if address == entry:
+                return True
+        elif domain == entry or domain.endswith("." + entry):
+            hit = True
+    if not hit:
+        return False
+    host = domain.split(".", 1)[0] if domain.count(".") > 1 else ""
+    return _CAREERS.search(f"{name} {local} {host}") is None
+
+
 def _text(message: EmailMessage) -> str:
-    """The email's text, as guarded plain text (HTML reduced like a posting)."""
+    """The email's text, as guarded plain text (HTML reduced like a posting).
+
+    Some hiring systems send a plain-text part that is blank, or only says to view the
+    HTML one, so a short plain part gives way to a longer HTML part.
+    """
+    plain = _part_text(message, "plain").strip()
+    if len(plain) >= _STUB_CHARS:
+        return plain
+    html = _part_text(message, "html").strip()
+    return html if len(html) > len(plain) else plain
+
+
+def _part_text(message: EmailMessage, kind: str) -> str:
     try:
-        part = message.get_body(preferencelist=("plain", "html"))
+        part = message.get_body(preferencelist=(kind,))
         content = part.get_content() if part is not None else ""
     except (LookupError, ValueError, AttributeError, UnicodeError):
         return ""
@@ -215,6 +301,16 @@ def _incoming(key: str, headers: EmailMessage, raw_body: bytes) -> mail_inbox.In
 def _batches(items: list[bytes]) -> Iterator[list[bytes]]:
     for start in range(0, len(items), _BATCH):
         yield items[start:start + _BATCH]
+
+
+def _folder_name(folder: bytes) -> str:
+    return folder.strip(b'"').decode("ascii", "replace")
+
+
+def _key(headers: EmailMessage, folder: bytes, validity: bytes, uid: bytes) -> str:
+    """The Message-ID, else the message's place in the mailbox."""
+    return _header(headers, "Message-ID") or (
+        f"imap:{_folder_name(folder)}:{validity.decode()}:{uid.decode()}")
 
 
 def _open(account: MailAccount, password: str) -> _Box:
@@ -255,14 +351,16 @@ def test(account: MailAccount, password: str) -> int:
 
 def fetch(
     account: MailAccount, password: str, *, since: date, companies: Iterable[str] = (),
+    block: Iterable[str] = (),
 ) -> list[mail_inbox.IncomingMail]:
-    """Hiring mail received since ``since`` in every readable folder, oldest first.
+    """Hiring mail received since ``since`` in every readable folder, oldest first,
+    without the senders in ``block``.
 
     Raises:
         MailAuthError: The server refused the login.
         MailConnectError: The server could not be reached, or the connection dropped.
     """
-    terms = company_terms(companies)
+    terms, block = company_terms(companies), list(block)
     box = _open(account, password)
     found: dict[str, tuple[str, mail_inbox.IncomingMail]] = {}
     bodies = 0
@@ -274,12 +372,9 @@ def fetch(
             for batch in _batches(uids):
                 for uid, raw in box.fetch(batch, _HEADERS):
                     headers = _headers(raw)
-                    key = _header(headers, "Message-ID") or (
-                        f"imap:{folder.strip(b'\"').decode('ascii', 'replace')}:"
-                        f"{validity.decode()}:"
-                        f"{uid.decode()}")
-                    if key in found or not wanted(_header(headers, "From"),
-                                                  _header(headers, "Subject"), terms):
+                    key, sender = _key(headers, folder, validity, uid), _header(headers, "From")
+                    if (key in found or blocked(sender, block)
+                            or not wanted(sender, _header(headers, "Subject"), terms)):
                         continue
                     keep[uid] = (key, headers)
             for batch in _batches(list(keep)[: max(0, MAX_BODIES - bodies)]):
@@ -294,3 +389,96 @@ def fetch(
         box.logout()
     _log.info("mail check read %d job emails", len(found))
     return [mail for _, mail in sorted(found.values(), key=lambda item: item[0])]
+
+
+def _listed_id(folder: bytes, validity: bytes, uid: bytes) -> str:
+    """Where a message is, as one opaque URL-safe id (`_place` reads it back)."""
+    place = json.dumps([folder.decode("latin-1"), validity.decode("latin-1"), uid.decode()])
+    return base64.urlsafe_b64encode(place.encode()).decode().rstrip("=")
+
+
+def _place(listed_id: str) -> tuple[bytes, bytes, bytes]:
+    try:
+        raw = base64.urlsafe_b64decode(listed_id + "=" * (-len(listed_id) % 4))
+        folder, validity, uid = json.loads(raw)
+        if not uid.isascii() or not uid.isdigit():
+            raise ValueError(uid)
+        return folder.encode("latin-1"), validity.encode("latin-1"), uid.encode()
+    except (binascii.Error, ValueError, TypeError, AttributeError) as exc:
+        raise MailNotFound("That is not an email id from the mailbox list.") from exc
+
+
+def _listed(headers: EmailMessage, folder: bytes, validity: bytes, uid: bytes,
+            terms: list[list[str]]) -> HeaderMail:
+    sender = posting_guard.guard(_header(headers, "From"))[0][:300]
+    subject = posting_guard.guard(_header(headers, "Subject"))[0][:500]
+    return HeaderMail(
+        id=_listed_id(folder, validity, uid),
+        message_id=_key(headers, folder, validity, uid)[:300], sender=sender,
+        subject=subject, received_on=mail_signals.received_on(_header(headers, "Date")),
+        folder=_folder_name(folder), picked_up=wanted(sender, subject, terms),
+    )
+
+
+def list_headers(
+    account: MailAccount, password: str, *, since: date, before: date | None = None,
+    q: str = "", companies: Iterable[str] = (), block: Iterable[str] = (), limit: int = 100,
+) -> HeaderList:
+    """Every message received from ``since`` up to ``before``, newest first, by its
+    headers only: also the ones `fetch` passes over. ``q`` matches sender or subject.
+
+    Raises:
+        MailError: The mailbox could not be read.
+    """
+    terms, block, q = company_terms(companies), list(block), q.strip().casefold()
+    found: dict[str, HeaderMail] = {}
+    hidden: set[str] = set()
+    box = _open(account, password)
+    try:
+        for folder in readable_folders(box.folders()):
+            validity = box.examine(folder)
+            for batch in _batches(box.search_since(since, before)):
+                for uid, raw in box.fetch(batch, _HEADERS):
+                    mail = _listed(_headers(raw), folder, validity, uid, terms)
+                    if blocked(mail.sender, block):
+                        hidden.add(mail.message_id)
+                    elif q in f"{mail.sender}\n{mail.subject}".casefold():
+                        found.setdefault(mail.message_id, mail)
+    except (OSError, imaplib.IMAP4.error) as exc:
+        raise MailConnectError(f"The connection to {account.host} dropped.") from exc
+    finally:
+        box.logout()
+    ordered = sorted(found.values(), key=lambda m: m.received_on or "", reverse=True)
+    return HeaderList(messages=ordered[:limit], total=len(ordered), blocked=len(hidden))
+
+
+def read_one(account: MailAccount, password: str, listed_id: str, *,
+             companies: Iterable[str] = (), block: Iterable[str] = ()) -> OpenedMail:
+    """One message from `list_headers`, with its guarded text. Not marked read, not saved.
+
+    Raises:
+        MailNotFound: It moved or was deleted, or its sender is blocked.
+        MailError: The mailbox could not be read.
+    """
+    folder, validity, uid = _place(listed_id)
+    gone = MailNotFound("That email is no longer there. List the mailbox again.")
+    box = _open(account, password)
+    try:
+        if folder not in readable_folders(box.folders()) or box.examine(folder) != validity:
+            raise gone
+        head = box.fetch([uid], _HEADERS)
+        if not head:
+            raise gone
+        headers = _headers(head[0][1])
+        if blocked(_header(headers, "From"), block):
+            raise MailNotFound("The student blocked that sender.")
+        full = box.fetch([uid], _BODY)
+    except (OSError, imaplib.IMAP4.error) as exc:
+        raise MailConnectError(f"The connection to {account.host} dropped.") from exc
+    finally:
+        box.logout()
+    if not full:
+        raise gone
+    listed = _listed(headers, folder, validity, uid, company_terms(companies))
+    return OpenedMail(**listed.model_dump(), date=_header(headers, "Date")[:100],
+                      body=_text(_headers(full[0][1]))[:READ_CHARS])

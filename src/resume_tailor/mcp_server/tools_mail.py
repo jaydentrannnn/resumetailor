@@ -81,6 +81,21 @@ async def read_job_email(client: BackendClient, mail_id: str) -> dict[str, Any]:
             "email": await client.request("GET", f"/api/mail/messages/{mail_id}")}
 
 
+async def list_mailbox(client: BackendClient, *, since: str = "", before: str = "",
+                       q: str = "", limit: int = 100) -> dict[str, Any]:
+    """Every email in the mailbox by sender and subject, also what the check passed over."""
+    params: dict[str, Any] = {"q": q, "limit": max(1, min(limit, 300))}
+    params |= {k: v for k, v in (("since", since), ("before", before)) if v}
+    result = await client.request("GET", "/api/mail/mailbox", params=params)
+    return {"note": EMAIL_IS_DATA, **result}
+
+
+async def read_mailbox_email(client: BackendClient, listed_id: str) -> dict[str, Any]:
+    """One email from `list_mailbox` in full (its guarded text, up to 8000 characters)."""
+    return {"note": EMAIL_IS_DATA,
+            "email": await client.request("GET", f"/api/mail/mailbox/{listed_id}")}
+
+
 async def list_action_items(client: BackendClient, *,
                             include_done: bool = False) -> dict[str, Any]:
     """Assessments and interview invites still waiting on the student, soonest first."""

@@ -30,6 +30,7 @@ const empty: MailAccount = {
   last_result: null,
   running: false,
   confident_pending: 0,
+  blocked_senders: [],
 };
 const saved: MailAccount = {
   ...empty,
@@ -136,5 +137,28 @@ describe("EmailSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove account" }));
     await waitFor(() => expect(api.removeMailAccount).toHaveBeenCalled());
     expect(await screen.findByText("Not set")).toBeTruthy();
+  });
+
+  it("saves the senders to hide and keeps them out of other saves", async () => {
+    api.getMailAccount.mockResolvedValue(saved);
+    api.saveMailAccount.mockImplementation((body) =>
+      Promise.resolve({ ...saved, blocked_senders: body.blocked_senders ?? [] }),
+    );
+    render(<EmailSection />);
+    await screen.findByRole("textbox", { name: "Hide mail from" });
+    const save = screen.getByRole("button", { name: "Save list" });
+    expect(save).toHaveProperty("disabled", true);
+    type("Hide mail from", "fidelity.com\n\n trips.example ");
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(api.saveMailAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ blocked_senders: ["fidelity.com", "trips.example"] }),
+      ),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Check every" }), {
+      target: { value: "6" },
+    });
+    await waitFor(() => expect(api.saveMailAccount).toHaveBeenCalledTimes(2));
+    expect(api.saveMailAccount.mock.calls[1][0]).not.toHaveProperty("blocked_senders");
   });
 });

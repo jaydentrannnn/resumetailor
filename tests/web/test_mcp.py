@@ -303,6 +303,21 @@ async def test_list_applications_empty(mcp_client, tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_list_applications_searches_by_company(mcp_client, tmp_path, monkeypatch):
+    """q finds the row an unmatched job email is about."""
+    from resume_tailor.apply.funnel import store as apply_store
+    from resume_tailor.apply.funnel import store_models
+
+    monkeypatch.setattr(config, "APPLICATIONS_PATH", tmp_path / "applications.json")
+    rows = {key: store_models.Application(source="t", source_job_id=key, company=name,
+                                          role="Software Engineer Intern")
+            for key, name in (("gm", "General Motors"), ("ramp", "Ramp"))}
+    apply_store.save_all(rows)
+    result = await tools.list_applications(mcp_client, limit=10, q="general motors")
+    assert [row["source_job_id"] for row in result["applications"]] == ["gm"]
+
+
+@pytest.mark.asyncio
 async def test_get_application_packet_after_run(mcp_client):
     """get_application_packet returns JSON for a finished run (rebuild if needed)."""
     run = await tools.tailor_application(

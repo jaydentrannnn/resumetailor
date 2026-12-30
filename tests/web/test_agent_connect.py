@@ -29,6 +29,18 @@ def test_each_client_gets_config_it_can_parse():
     assert f'resume-tailor -- "{SPEC.command}" --mcp' in shell
 
 
+def test_windows_desktop_config_path_follows_the_packaged_build(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_config.sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    plain = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
+    assert agent_config._desktop_config_file() == str(plain)
+    package = tmp_path / "Local" / "Packages" / "Claude_abc123" / "LocalCache" / "Roaming"
+    (package / "Claude").mkdir(parents=True)
+    expected = package / "Claude" / "claude_desktop_config.json"
+    assert agent_config._desktop_config_file() == str(expected)
+
+
 def test_the_kit_holds_the_prompt_twice_identically_and_the_skills():
     files = agent_config.kit_files(SPEC)
     assert files["CLAUDE.md"] == files["AGENTS.md"] == files["INSTRUCTIONS.md"]

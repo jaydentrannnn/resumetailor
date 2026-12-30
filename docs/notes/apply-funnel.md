@@ -2855,3 +2855,21 @@ Two fills of the same Intuitive form differed (5 experience entries on one, 1 an
 **Why:** Workday mail often names neither the company nor the requisition, so GM's rejection matched nothing. GM's confirmation also tied with the company "Further", because "further instructions" in the body counted as "company named" (+3). The tenant address names the employer outright, so it has to outweigh a common-word company name.
 
 **Measured** on the owner's 157 saved job emails (scratch copy): matched 66 → 70 (3 Upbound confirmations and the GM rejection, each verified correct), 0 matches changed to a wrong row, and the remaining ties (GM, RELX, Camping World) now list only that employer's rows.
+
+## 2026-12-29: the agent looks over the whole mailbox
+
+An audit of a real profile's 50 stored emails found 10 with no text (most from Workday
+senders) and four plain rejections unclassified (Remitly, The Hartford, CAI, NYT
+wordings). `_text` took a blank text/plain part over the HTML one; it now takes the longer
+one when the plain part is under 200 characters. Because a phrase list will always miss
+some, `list_mailbox` shows an agent every sender and subject, unsaved, and the daily
+review opens what looks like hiring mail. Blocking a sender keeps its careers address
+readable: the profile had live applications at two of the companies its owner wanted hidden.
+`READER_VERSION` re-reads old mail once after such a fix.
+
+Fit: "graduating December 2027 or later" counted as a match for a June 2027 graduate (same
+year), and "rising seniors" was not read. Over 213 sent internships, hard graduation
+conflicts found went from 32 to 59. A window that ended up to 2 months before the
+student's month is now a warning, not a fail (quarter-system June vs "by May").
+Ramp sent assessment invites for postings that say "December 2027 or later", so tier C is
+still "last", never hidden.

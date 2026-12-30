@@ -220,3 +220,19 @@ def test_check_flags_an_email_older_than_the_application():
     )
     # A day of slack for time zones.
     assert mail_signals.check("rejected", app, "2026-10-09") == ""
+
+
+@pytest.mark.parametrize("body", [
+    "Unfortunately, after thoughtful consideration, we have decided to continue forward in the "
+    "process with other candidates.",
+    "Due to the number of applicants, we are unable to move you forward in the process.",
+    "Unfortunately, we have accepted another candidate for this position.",
+    "After careful consideration, we will not be advancing you in the process.",
+])
+def test_plainly_worded_rejections_are_read(body):
+    assert mail_signals.classify("Thank you for your interest", body) == "rejected"
+
+
+def test_a_conditional_mention_of_not_advancing_is_not_a_rejection():
+    body = "If we are unable to move you forward, we will let you know by email."
+    assert mail_signals.classify("Application received", body) is None

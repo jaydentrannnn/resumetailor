@@ -34,10 +34,21 @@ def test_save_keeps_signal_and_match_and_search_finds_it():
     assert [m.message_id for m in mail_store.search()] == ["a", "b"]  # newest first
     assert [m.message_id for m in mail_store.search(signal="none")] == ["b"]
     assert [m.message_id for m in mail_store.search(company="acme")] == ["a"]
+    assert [m.message_id for m in mail_store.search(app_id="none")] == ["b"]  # unmatched
+    assert [m.message_id for m in mail_store.search(app_id="acme")] == ["a"]
     assert mail_store.search(since="2026-10-21") == []
     # The id is the proposal id, so a proposal leads to its email.
     assert mail_store.get(found[0].id).body.startswith("Please complete")
     assert found[0].id == mail_inbox._proposal_id("a")
+
+
+def test_an_email_without_text_says_so_and_a_blocked_sender_is_dropped():
+    mail_store.save([_mail("blank", "jobs@acme.com", "Your application", " "),
+                     _mail("bank", "alerts@bank.example", "Trade offer", "Filled.")], [])
+    assert {m.message_id: m.unreadable for m in mail_store.search()} == {
+        "blank": True, "bank": False}
+    assert mail_store.drop_senders(lambda s: mail_imap.blocked(s, ["bank.example"])) == 1
+    assert [m.message_id for m in mail_store.search()] == ["blank"]
 
 
 def test_search_results_carry_a_preview_and_get_the_full_text():

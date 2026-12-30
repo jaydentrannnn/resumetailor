@@ -16,12 +16,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from resume_tailor import config
 from resume_tailor.infra import atomic, secret_store
@@ -34,6 +35,12 @@ PASSWORD_SECRET = "mail:imap"
 #: Hours between automatic checks the Settings page offers; 0 checks only on request.
 CHECK_EVERY: tuple[int, ...] = (0, 1, 3, 6, 12)
 TICK_SECONDS = 60.0
+#: Raise when the reader or `mail_signals.classify` improves enough to read old mail
+#: again: the next check starts from the first application sent, once.
+READER_VERSION = 1
+#: Most senders the student can block.
+MAX_BLOCKED = 200
+_SENDER = re.compile(r"(?:[^@\s]+@)?[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 #: Days the first check reads back when nothing has been sent yet.
 _FALLBACK_DAYS = 30
 
@@ -55,6 +62,30 @@ class Settings(BaseModel):
     last_attempt: str = ""
     last_error: str = ""
     last_result: mail_inbox.IngestResult | None = None
+    #: `READER_VERSION` of the last check that read the mailbox.
+    reader_version: int = 0
+    #: Domains and addresses never read or shown (`mail_imap.blocked`).
+    blocked_senders: list[str] = Field(default_factory=list)
+
+
+def clean_senders(entries: list[str]) -> list[str]:
+    """Domains and addresses as `mail_imap.blocked` compares them, no duplicates.
+
+    Raises:
+        ValueError: An entry is neither a domain nor an address.
+    """
+    out: list[str] = []
+    for raw in entries:
+        entry = raw.strip().lower().removeprefix("@").removeprefix("www.")
+        if not entry:
+            continue
+        if len(entry) > 320 or not _SENDER.fullmatch(entry):
+            raise ValueError(f"“{raw.strip()[:80]}” is not a domain or an email address.")
+        if entry not in out:
+            out.append(entry)
+    if len(out) > MAX_BLOCKED:
+        raise ValueError(f"Block at most {MAX_BLOCKED} senders.")
+    return out
 
 
 class AlreadyRunning(RuntimeError):
@@ -134,8 +165,10 @@ def _employer_rows(apps: list[store_models.Application]) -> list[store_models.Ap
 
 def since_date(settings: Settings, apps: list[store_models.Application], today: date) -> date:
     """The day a check reads from: a day before the last check (mail can arrive late
-    with an earlier date), else the first application sent, else 30 days back."""
-    if (last := _parse(settings.last_checked)) is not None:
+    with an earlier date), else the first application sent, else 30 days back. The
+    first check after `READER_VERSION` went up starts over."""
+    current = settings.reader_version >= READER_VERSION
+    if current and (last := _parse(settings.last_checked)) is not None:
         return last.date() - timedelta(days=1)
     sent = [day for app in apps if (day := outcomes.sent_on(app))]
     if sent:
@@ -177,7 +210,8 @@ def _run() -> mail_inbox.IngestResult | None:
     since = since_date(settings, apps, started.date())
     companies = sorted({app.company for app in _employer_rows(apps) if app.company})
     try:
-        mails = mail_imap.fetch(settings.imap, secret, since=since, companies=companies)
+        mails = mail_imap.fetch(settings.imap, secret, since=since, companies=companies,
+                                block=settings.blocked_senders)
     except mail_imap.MailError as exc:
         _log.info("mail check failed: %s", type(exc).__name__)
         if config.active_workspace_id() == workspace:
@@ -194,7 +228,8 @@ def _run() -> mail_inbox.IngestResult | None:
         _log.exception("could not store job email")
     for start in range(0, len(mails), mail_inbox.MAX_MESSAGES):
         part = mail_inbox.ingest(mails[start:start + mail_inbox.MAX_MESSAGES], apps,
-                                 require_match=True)
+                                 require_match=True,
+                                 again=settings.reader_version < READER_VERSION)
         for name in ("matched", "unclear", "ignored", "already_seen"):
             setattr(total, name, getattr(total, name) + getattr(part, name))
     if load().auto_close:
@@ -204,9 +239,36 @@ def _run() -> mail_inbox.IngestResult | None:
         current.last_checked, current.last_attempt = at, at
         current.last_since, current.last_error = since.isoformat(), ""
         current.last_result = total
+        current.reader_version = READER_VERSION
     update(record)
     _log.info("mail check: %s", total.model_dump())
     return total
+
+
+def _connected() -> tuple[mail_imap.MailAccount, str, dict]:
+    """The account, its password and what the live reads need from the profile."""
+    settings, secret = load(), password()
+    if settings.imap is None or not secret:
+        raise mail_imap.MailAuthError("Set up the email account first (Settings > Email).")
+    apps = _employer_rows(list(store.rows_view().values()))
+    return settings.imap, secret, {
+        "companies": sorted({app.company for app in apps if app.company}),
+        "block": settings.blocked_senders,
+    }
+
+
+def mailbox(*, since: date, before: date | None = None, q: str = "",
+            limit: int = 100) -> mail_imap.HeaderList:
+    """Every email in the mailbox by sender and subject, read now and not saved."""
+    account, secret, known = _connected()
+    return mail_imap.list_headers(account, secret, since=since, before=before, q=q,
+                                  limit=limit, **known)
+
+
+def open_mail(listed_id: str) -> mail_imap.OpenedMail:
+    """One email from `mailbox` with its text, read now and not saved."""
+    account, secret, known = _connected()
+    return mail_imap.read_one(account, secret, listed_id, **known)
 
 
 def tick(now: datetime | None = None) -> None:

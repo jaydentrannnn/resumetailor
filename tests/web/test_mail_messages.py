@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from resume_tailor.apply.funnel import mail_inbox, mail_store, store_models
+from resume_tailor.apply.funnel import (
+    mail_imap,
+    mail_inbox,
+    mail_store,
+    mail_sync,
+    store_models,
+)
 from resume_tailor.apply.funnel import store as apply_store
 
 
@@ -52,3 +58,29 @@ def test_action_items_list_mark_done_and_reopen(client):
         "state"] == "done"
     assert len(c.post(f"/api/mail/action-items/{item['id']}/reopen").json()["items"]) == 1
     assert c.post("/api/mail/action-items/nope/done").status_code == 404
+
+
+def test_the_mailbox_is_listed_and_opened_live_and_never_saved(client, monkeypatch):
+    c, _q = client
+    assert c.get("/api/mail/mailbox").status_code == 409  # no account
+    c.put("/api/mail/account", json={"host": "mail.example.com", "username": "me@example.com",
+                                     "password": "pw", "blocked_senders": ["Bank.example"]})
+    asked = {}
+
+    def listed(_account, _password, **kwargs):
+        asked.update(kwargs)
+        return mail_imap.HeaderList(messages=[mail_imap.HeaderMail(id="x", subject="Hi")], total=1)
+
+    def opened(_account, _password, listed_id, **_kwargs):
+        if listed_id != "x":
+            raise mail_imap.MailNotFound("That email is no longer there.")
+        return mail_imap.OpenedMail(id="x", subject="Hi", body="Hello")
+    monkeypatch.setattr(mail_sync.mail_imap, "list_headers", listed)
+    monkeypatch.setattr(mail_sync.mail_imap, "read_one", opened)
+
+    assert c.get("/api/mail/mailbox", params={"since": "2020-01-01"}).json()["total"] == 1
+    oldest = datetime.now(UTC).date() - timedelta(days=mail_store.RETENTION_DAYS)
+    assert (asked["since"], asked["block"]) == (oldest, ["bank.example"])
+    assert c.get("/api/mail/mailbox/x").json()["body"] == "Hello"
+    assert c.get("/api/mail/mailbox/gone").status_code == 404
+    assert mail_store.count() == 0

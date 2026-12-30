@@ -13,7 +13,7 @@ import threading
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from resume_tailor.apply.funnel import mail_imap, mail_inbox, mail_sync
+from resume_tailor.apply.funnel import mail_imap, mail_inbox, mail_store, mail_sync
 from resume_tailor.infra import secret_store
 
 router = APIRouter()
@@ -33,6 +33,7 @@ class AccountView(BaseModel):
     running: bool = False
     #: Pending rejections `auto_close` would record now.
     confident_pending: int = 0
+    blocked_senders: list[str] = Field(default_factory=list)
 
 
 class AccountWrite(BaseModel):
@@ -43,6 +44,8 @@ class AccountWrite(BaseModel):
     password: str = Field(default="", max_length=1024)
     every_hours: int = 3
     auto_close: bool = False
+    #: None keeps the saved list.
+    blocked_senders: list[str] | None = Field(default=None, max_length=500)
 
 
 class TestRequest(BaseModel):
@@ -73,6 +76,7 @@ def view() -> AccountView:
         last_checked=settings.last_checked, last_error=settings.last_error,
         last_result=settings.last_result, running=mail_sync.running(),
         confident_pending=sum(1 for p in mail_inbox.pending() if p.confident),
+        blocked_senders=settings.blocked_senders,
     )
 
 
@@ -96,6 +100,11 @@ def put_account(body: AccountWrite) -> AccountView:
         raise HTTPException(status_code=422, detail="Pick how often to check from the list.")
     account = _account(body.host, body.port, body.username)
     try:
+        block = (None if body.blocked_senders is None
+                 else mail_sync.clean_senders(body.blocked_senders))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
         if body.password:
             mail_sync.set_password(body.password)
     except secret_store.SecretStoreError as exc:
@@ -111,7 +120,11 @@ def put_account(body: AccountWrite) -> AccountView:
         switched_on.append(body.auto_close and not settings.auto_close)
         settings.imap, settings.every_hours = account, body.every_hours
         settings.auto_close = body.auto_close
+        if block is not None:
+            settings.blocked_senders = block
     mail_sync.update(mutate)
+    if block:  # What was saved from them before goes too; the mailbox keeps its copy.
+        mail_store.drop_senders(lambda sender: mail_imap.blocked(sender, block))
     if switched_on[0]:  # "N would close now" means now, not at the next check.
         mail_inbox.auto_close()
     return view()

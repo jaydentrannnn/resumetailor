@@ -1156,3 +1156,7 @@ A live run with five synthetic resumes showed where students stall: uploading a 
   storage folders, imports the server, never binds a port. The spec adds
   `collect_submodules("mcp")`; the binary is `console=True`, so stdio works.
 - Settings › AI agents is link-only in Simple view, like Browser extension.
+
+## Agents check the email matching (2026-12-04)
+
+The daily review (agent kit `daily-job-review` step 3, `INSTRUCTIONS.md` loop step 2) now lists hiring emails matched to no application (`search_job_emails(app_id="none")`, mirroring `signal="none"`) and flags matched ones whose employer differs from the row's `company`, then proposes fixes in one table; nothing changes without the student's yes. `list_applications(q=...)` (the route already searched company/role/location) lets the agent find the right row. A stored email's id is its proposal id, so a pending proposal is re-filed with `decide_email_proposal(id, "accept", app_id=...)`; a decided one is moved on Tracker. Also: Claude Desktop's Windows package (MSIX) build reads its config from `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude`, so Settings › AI agents now shows that path when the folder exists. Found on the owner's machine: the mail store only holds mail read since v1.33.1, because a check reads from a day before the last one; older mail was never stored (a backfill is open).

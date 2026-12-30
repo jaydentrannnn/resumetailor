@@ -64,8 +64,12 @@ def test_the_first_check_reads_from_the_first_application_sent():
     today = date(2026, 10, 23)
     assert mail_sync.since_date(mail_sync.Settings(), apps, today) == date(2026, 9, 20)
     assert mail_sync.since_date(mail_sync.Settings(), [], today) == date(2026, 9, 23)
-    later = mail_sync.Settings(last_checked="2026-10-22T09:00:00+00:00")
+    later = mail_sync.Settings(last_checked="2026-10-22T09:00:00+00:00",
+                               reader_version=mail_sync.READER_VERSION)
     assert mail_sync.since_date(later, apps, today) == date(2026, 10, 21)
+    # Read by an older reader: once more from the start.
+    older = later.model_copy(update={"reader_version": 0})
+    assert mail_sync.since_date(older, apps, today) == date(2026, 9, 20)
 
 
 # --- a check -------------------------------------------------------------------------
@@ -75,8 +79,9 @@ def test_a_check_ingests_past_one_post_and_records_its_result(monkeypatch):
     _connect()
     seen = {}
 
-    def fake_fetch(account, password, *, since, companies):
-        seen.update(account=account, password=password, since=since, companies=companies)
+    def fake_fetch(account, password, *, since, companies, block):
+        seen.update(account=account, password=password, since=since, companies=companies,
+                    block=block)
         noise = [_mail(f"n{i}", "x@store.example", "Sale", "20% off") for i in range(59)]
         thanks = _mail("t", "Acme <jobs@acme.com>", "Thanks for applying",
                        "Thank you for applying. We received your application.")
@@ -86,7 +91,7 @@ def test_a_check_ingests_past_one_post_and_records_its_result(monkeypatch):
     result = mail_sync.run()
     assert (result.ignored, result.matched, result.closed) == (60, 1, 0)
     assert seen == {"account": ACCOUNT, "password": "secret", "since": date(2026, 9, 20),
-                    "companies": ["Acme"]}
+                    "companies": ["Acme"], "block": []}
     settings = mail_sync.load()
     assert settings.last_checked and settings.last_error == ""
     assert settings.last_result == result and settings.last_since == "2026-09-20"
@@ -112,6 +117,33 @@ def test_the_check_ignores_acknowledgements_unless_one_confirms_a_submit(monkeyp
     result = mail_sync.run()
     assert (result.ignored, result.matched) == (2, 1)
     assert [(p.message_id, p.app_id) for p in mail_inbox.load().proposals] == [("umbrella", "u")]
+
+
+def test_an_improved_reader_reads_old_mail_once_more_without_repeating_decisions(monkeypatch):
+    apply_store.save_all({"acme": _row("acme", "Acme"), "globex": _row("globex", "Globex")})
+    _connect()
+    blank = _mail("blank", "Globex <jobs@globex.com>", "Your application", "")
+    known = _mail("known", "Acme <jobs@acme.com>", "Your application", REJECTION)
+    monkeypatch.setattr(mail_sync.mail_imap, "fetch", lambda *_a, **_k: [blank, known])
+    assert mail_sync.run().matched == 1
+    mail_inbox.dismiss(_proposal("known").id)
+
+    mail_sync.update(lambda s: setattr(s, "reader_version", 0))
+    now_read = blank.model_copy(update={"body": REJECTION})
+    monkeypatch.setattr(mail_sync.mail_imap, "fetch", lambda *_a, **_k: [now_read, known])
+    result = mail_sync.run()
+    assert (result.matched, result.already_seen) == (1, 1)
+    assert _proposal("blank").state == "pending" and _proposal("known").state == "dismissed"
+    assert mail_inbox.load().seen == ["blank", "known"]
+    assert mail_sync.run().already_seen == 2  # only once
+
+
+def test_blocked_senders_are_cleaned_and_checked():
+    assert mail_sync.clean_senders([" @Fidelity.com ", "www.trips.example", "", "fidelity.com",
+                                    "a@b.example"]) == ["fidelity.com", "trips.example",
+                                                        "a@b.example"]
+    with pytest.raises(ValueError, match="not a domain"):
+        mail_sync.clean_senders(["fidelity"])
 
 
 def test_a_failed_check_keeps_the_last_good_one_and_says_why(monkeypatch):
