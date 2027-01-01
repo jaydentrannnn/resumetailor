@@ -745,15 +745,15 @@ def _send_prepare(operation: ApplyOperation) -> ApplyOperation:
 
     operation.started_at = _now()
     try:
-        sent = client_side.prepare(operation.application_ids, force=operation.force_prepare)
+        sent, reason = client_side.prepare(operation.application_ids, force=operation.force_prepare)
         operation.processed = operation.total
         operation.completed = sent
         operation.failed = operation.total - sent
         operation.state = "completed_with_issues" if operation.failed else "completed"
-        message = f"Sent {sent} to your home server."
+        parts = [f"Sent {sent} to your home server."] if sent else []
         if operation.failed:
-            message += f" Could not send {operation.failed}."
-        _event(operation, "home_server", message)
+            parts.append(f"Could not send {operation.failed}: {reason}")
+        _event(operation, "home_server", " ".join(parts))
         return operation
     except RuntimeError as exc:
         operation.failed = operation.total

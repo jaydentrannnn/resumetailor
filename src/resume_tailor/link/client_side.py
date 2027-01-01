@@ -35,6 +35,8 @@ _wake = threading.Event()
 _shutdown = threading.Event()
 _worker: threading.Thread | None = None
 _running = False
+#: Whether rows both sides already had were linked since the app started or connected.
+_matched = False
 
 
 def state() -> State:
@@ -63,7 +65,7 @@ def _remote(connection: settings.Connection):
 
 
 def connect(code: str) -> State:
-    global _state
+    global _state, _matched
     with _pass, config.use_context(config.default_context()):
         try:
             connection = replace(
@@ -76,6 +78,7 @@ def connect(code: str) -> State:
         with _remote(connection) as remote:
             status = remote.status()
             settings.save(connection)
+        _matched = False
         _state = State(
             address=connection.url, server_profile=status.workspace_label, waiting=status.waiting
         )
@@ -87,6 +90,7 @@ def disconnect() -> State:
     global _state
     with _pass:
         if settings.active():
+            exchange.forget_requests()
             settings.forget()
             _state = State()
             _wake.set()
@@ -99,6 +103,7 @@ def _remember(problem: Problem) -> None:
 
 
 def sync_once() -> State:
+    global _matched
     # A profile switch while HTTP is in flight must not move the reply to a new store.
     with _pass, config.use_context(config.default_context()):
         connection = settings.active()
@@ -112,6 +117,9 @@ def sync_once() -> State:
                 status = remote.status()
                 _state.server_profile = status.workspace_label
                 _state.waiting = status.waiting
+                if not _matched:
+                    exchange.match(remote)
+                    _matched = True
                 exchange.results(remote)
                 exchange.postings(remote)
                 exchange.check(remote)
@@ -121,12 +129,16 @@ def sync_once() -> State:
             _remember(exc)
         else:
             _state.last_sync = datetime.now(UTC).isoformat(timespec="seconds")
-            _state.problem = _state.message = ""
+            _state.problem = ""
+            _state.message = exchange.missed_message(len(remote.missed))
         return state()
 
 
-def prepare(ids: list[str], *, force: bool) -> int:
-    """A failed request leaves the selected postings available for another try."""
+def prepare(ids: list[str], *, force: bool) -> tuple[int, str]:
+    """Ask the server to tailor these: how many it took, and why it did not take another.
+
+    A failed request leaves the selected postings available for another try.
+    """
     with _pass:
         connection = settings.active()
         if not connection:

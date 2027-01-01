@@ -23,6 +23,8 @@ _MESSAGES = {
 class Problem(RuntimeError):
     def __init__(self, kind: models.Problem = "error"):
         self.kind = kind
+        #: Otherwise it is about one application, and the others still sync.
+        self.ends_pass = kind != "error"
         super().__init__(_MESSAGES[kind])
 
 
@@ -36,6 +38,8 @@ class Remote:
     def __init__(self, connection: settings.Connection, stop: Event | None = None):
         self.stop = stop
         self.connection = connection
+        #: Applications this pass could not sync; the next pass tries them again.
+        self.missed: set[str] = set()
         self.client = httpx.Client(
             base_url=settings.checked_url(connection.url) + "/api/link/",
             headers=connection.headers(),
@@ -45,7 +49,7 @@ class Remote:
 
     def read(self, path: str, body: BaseModel | None = None) -> bytes:
         if self.stop and self.stop.is_set():
-            raise Problem()
+            raise Problem("unreachable")
         try:
             with self.client.stream(
                 "POST" if body else "GET",
@@ -59,13 +63,17 @@ class Remote:
                 ):
                     raise Problem("refused")
                 if not response.is_success:
-                    if response.status_code >= 500:
+                    # A plain 500 is the server failing on this request; the others
+                    # come from something in between (Cloudflare, a restart).
+                    if response.status_code > 500 or (
+                        response.status_code == 500 and path == "status"
+                    ):
                         raise Problem("unreachable")
                     raise Problem("not_a_server" if path == "status" else "error")
                 data = bytearray()
                 for chunk in response.iter_bytes(64 * 1024):
                     if self.stop and self.stop.is_set():
-                        raise Problem()
+                        raise Problem("unreachable")
                     if len(data) + len(chunk) > models.MAX_BUNDLE_BYTES:
                         raise Problem()
                     data.extend(chunk)

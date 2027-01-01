@@ -1,12 +1,21 @@
-"""Send laptop changes before asking which work is still open on the server."""
+"""Send laptop changes before asking which work is still open on the server.
+
+A problem with one application never holds up the others: it is counted, kept on that row
+(`_miss`), and tried again on the next pass. Only a problem with the connection itself
+(`Problem.ends_pass`) ends a pass.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from itertools import batched
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from resume_tailor.apply.funnel import operations, store
 from resume_tailor.apply.funnel.store_models import (
+    REVIEW_STATUSES,
     TERMINAL_STATUSES,
     Application,
     LinkState,
@@ -16,6 +25,63 @@ from resume_tailor.apply.funnel.store_models import (
 from . import bundles, models
 from .remote import Problem, Remote
 
+_ROW_PROBLEM = "This application couldn’t be synced. We’ll try again."
+_NO_DESCRIPTION = "Open the job with the browser extension first, so its description is saved."
+_FINISHED = "It is already finished."
+_IN_REVIEW = "Finish or skip the form that is waiting for your review first."
+
+#: How much a closing status says, as on the server (`server_results._RANK`).
+_RANK = {
+    "skipped": 0,
+    "submit_unconfirmed": 1,
+    "submitted": 2,
+    "ghosted": 3,
+    "interview": 3,
+    "rejected": 3,
+}
+
+
+def missed_message(count: int) -> str:
+    if not count:
+        return ""
+    return f"{count} application{'s' if count > 1 else ''} couldn’t be synced. We’ll try again."
+
+
+def _miss(remote: Remote, row_id: str, message: str = _ROW_PROBLEM) -> None:
+    remote.missed.add(row_id)
+    row = store.get(row_id)
+    if row and (row.link or LinkState()).problem != message:
+        row.link = row.link or LinkState()
+        row.link.problem = message
+        store.upsert(row)
+
+
+def _ask[T: BaseModel](remote: Remote, path: str, model: type[T], body: BaseModel) -> T | None:
+    """The answer about one batch, or None when the server could not handle that batch."""
+    try:
+        return remote.request(path, model, body)
+    except Problem as exc:
+        if exc.ends_pass:
+            raise
+        return None
+
+
+def _each[T, R](
+    remote: Remote, rows: list[T], row_id: Callable[[T], str], make: Callable[[T], R]
+) -> list[tuple[T, R]]:
+    """``make(row)`` for the rows where it works; the others are missed."""
+    made = []
+    for row in rows:
+        try:
+            made.append((row, make(row)))
+        except Exception:  # noqa: BLE001 - a missing file or an unreadable field
+            _miss(remote, row_id(row))
+    return made
+
+
+def _key(row: Application) -> str:
+    return row.source_job_id
+
 
 def pending(row: Application) -> int:
     if not row.link or not row.link.server_id:
@@ -23,33 +89,85 @@ def pending(row: Application) -> int:
     return max(0, len(row.status_history) - row.link.sent_changes)
 
 
-def _record(remote: Remote, row: Application, reply: models.ServerRow, sent: int = 0) -> None:
+def match(remote: Remote) -> None:
+    """Link the applications both sides already had, e.g. because the server started from a
+    copy of this laptop's data."""
+    ids = [_key(r) for r in store.rows_view().values() if not (r.link and r.link.server_id)]
+    for batch in batched(ids, models.MAX_ROWS, strict=False):
+        answer = _ask(
+            remote, "check", models.RowsResponse, models.CheckRequest(server_ids=list(batch))
+        )
+        for reply in answer.rows if answer else ():
+            row = store.get(reply.server_id) if reply.known and reply.server_id in batch else None
+            if row:
+                bundles.link_row(row, reply.server_id, reply.status or "")
+                store.upsert(row)
+
+
+def _record(remote: Remote, row_id: str, reply: models.ServerRow, sent: int | None = None) -> None:
+    """Keep the server's answer about one row; ``sent`` is how much of its history it has."""
+    row = store.get(row_id)
+    if not row or not row.link or row.link.server_id != reply.server_id:
+        return
     link = row.link
-    if not link or link.server_id != reply.server_id:
-        raise Problem()
     before = link.model_copy()
-    link.sent_changes += sent
+    if sent is not None:
+        link.sent_changes = sent
     link.other_status = reply.status or ""
     link.problem = remote.safe_text(reply.error)
     if not reply.known:
         link.server_id = ""
         link.sent_changes = 0
-    elif (
-        (reply.status in TERMINAL_STATUSES or reply.status == "screened_out")
-        and (
-            not bundles.protected(row)
-            or (reply.status == "submitted" and row.status in TERMINAL_STATUSES)
-        )
-        and row.status != reply.status
-        and not pending(row)
-    ):
-        if not operations.row_busy(row.source_job_id):
-            store.set_status(row, reply.status, "Updated on your home server")
-            row.archived_at = row.archived_at or _now_iso()
-            link.requested_at = ""
-            link.sent_changes = len(row.status_history)
     if link != before:
         store.upsert(row)
+    if reply.known and reply.status and _says_more(row, reply.status):
+        _close(row_id, reply.status)
+
+
+def _says_more(row: Application, status: str) -> bool:
+    """Whether the server's status closes this row here."""
+    if row.status in {"filling", status} or pending(row):
+        return False
+    if _RANK.get(status, 0) >= _RANK["submitted"]:  # a fact, e.g. from a confirmation email
+        return _RANK[status] > _RANK.get(row.status, -1)
+    # A screened-out posting stays so on the server until the Prepare asked for starts.
+    return (
+        status == "skipped" or (status == "screened_out" and not row.link.requested_at)
+    ) and not bundles.protected(row)
+
+
+def _close(row_id: str, status: str) -> None:
+    try:
+        with operations.rows_idle([row_id]):
+            row = store.get(row_id)
+            if not row or not row.link or not _says_more(row, status):
+                return
+            was_open = row.status not in TERMINAL_STATUSES
+            # Sent back like any other change, so that undoing it here counts there too.
+            store.set_status(row, status, "Updated on your home server")
+            if was_open:
+                row.archived_at = row.archived_at or _now_iso()
+            row.link.requested_at = ""
+            store.upsert(row)
+    except RuntimeError:  # An Apply task has the row: the next pass closes it.
+        return
+
+
+def _result(row: Application) -> models.ResultUp:
+    first = row.link.sent_changes
+    return models.ResultUp(
+        server_id=row.link.server_id,
+        run_id=row.link.run_id,
+        changes=[
+            models.StatusUp(
+                change_id=models.change_id(i, entry.status, entry.at),
+                status=entry.status,
+                at=entry.at,
+                note=entry.note[:2000],
+            )
+            for i, entry in enumerate(row.status_history[first : first + 40], first)
+        ],
+    )
 
 
 def results(remote: Remote) -> None:
@@ -59,38 +177,20 @@ def results(remote: Remote) -> None:
         again = []
         # Bound even a long timeline with many full-length notes below the API's 10 MB.
         for batch in batched(rows, min(16, models.MAX_ROWS), strict=False):
-            outgoing = []
-            for row in batch:
-                first = row.link.sent_changes
-                changes = [
-                    models.StatusUp(
-                        change_id=models.change_id(i, entry.status, entry.at),
-                        status=entry.status,
-                        at=entry.at,
-                        note=entry.note[:2000],
-                    )
-                    for i, entry in enumerate(row.status_history[first : first + 40], first)
-                ]
-                outgoing.append(
-                    models.ResultUp(
-                        server_id=row.link.server_id,
-                        run_id=row.link.run_id,
-                        changes=changes,
-                    )
-                )
-            answer = remote.request(
-                "results", models.RowsResponse, models.ResultsRequest(results=outgoing)
-            )
-            replies = {item.server_id: item for item in answer.rows}
-            for old, sent in zip(batch, outgoing, strict=True):
+            outgoing = _each(remote, batch, _key, _result)
+            if not outgoing:
+                continue
+            body = models.ResultsRequest(results=[sent for _, sent in outgoing])
+            answer = _ask(remote, "results", models.RowsResponse, body)
+            replies = {item.server_id: item for item in answer.rows} if answer else {}
+            for old, sent in outgoing:
                 reply = replies.get(sent.server_id)
-                if not reply:
-                    raise Problem()
-                row = store.get(old.source_job_id)
-                if not row or not row.link or row.link.server_id != sent.server_id:
+                if not reply:  # The server could not apply it, so nothing was sent.
+                    _miss(remote, _key(old))
                     continue
-                _record(remote, row, reply, len(sent.changes))
-                if pending(row):
+                _record(remote, _key(old), reply, old.link.sent_changes + len(sent.changes))
+                row = store.get(_key(old))
+                if row and pending(row):
                     again.append(row)
         rows = again
 
@@ -106,74 +206,118 @@ def _posting(row: Application, prepare: bool, force: bool) -> models.PostingUp:
     )
 
 
-def postings(remote: Remote, ids: list[str] | None = None, *, force: bool = False) -> int:
+def _not_sendable(row: Application) -> str:
+    """Why the server cannot prepare this row for us ("" = it can)."""
+    if row.capture_stub:
+        return _NO_DESCRIPTION
+    if row.status in TERMINAL_STATUSES:
+        return _FINISHED
+    # Its new resume could not replace the one in the open form.
+    return _IN_REVIEW if row.status in REVIEW_STATUSES else ""
+
+
+def postings(
+    remote: Remote, ids: list[str] | None = None, *, force: bool = False
+) -> tuple[int, str]:
+    """Send new captures, or with ``ids`` ask the server to prepare these rows.
+
+    Returns how many it accepted and why it did not take one of the others.
+    """
     prepare = ids is not None
+    reasons: list[str] = []
     if ids is None:
         rows = [
             r
             for r in store.rows_view().values()
             if not (r.link and r.link.server_id)
+            and not r.capture_stub
             and (r.source == "extension" or any(s.source == "extension" for s in r.source_refs))
         ]
     else:
-        rows = [r for key in ids if (r := store.get(key)) is not None]
+        chosen = [r for key in ids if (r := store.get(key)) is not None]
+        reasons += [reason for r in chosen if (reason := _not_sendable(r))]
+        rows = [r for r in chosen if not _not_sendable(r)]
     sent = 0
     # The web API caps a request at 10 MB. A full JD may be 200,000 characters.
-    for batch in batched(
-        (r for r in rows if not r.capture_stub), min(10, models.MAX_ROWS), strict=False
-    ):
-        body = models.PostingsRequest(postings=[_posting(r, prepare, force) for r in batch])
-        answer = remote.request("postings", models.PostingsResponse, body)
-        replies = {item.laptop_id: item for item in answer.results}
-        for old in batch:
-            reply = replies.get(old.source_job_id)
+    for batch in batched(rows, min(10, models.MAX_ROWS), strict=False):
+        outgoing = _each(remote, batch, _key, lambda r: _posting(r, prepare, force))
+        if not outgoing:
+            continue
+        body = models.PostingsRequest(postings=[posting for _, posting in outgoing])
+        answer = _ask(remote, "postings", models.PostingsResponse, body)
+        replies = {item.laptop_id: item for item in answer.results} if answer else {}
+        for old, _ in outgoing:
+            reply = replies.get(_key(old))
             if not reply:
-                raise Problem()
-            row = store.get(old.source_job_id)
-            if not row:
+                _miss(remote, _key(old))
                 continue
-            link = row.link or LinkState()
-            link.problem = remote.safe_text(reply.error)
-            link.other_status = reply.status or ""
-            if prepare:
-                link.requested_at = _now_iso()
-            if reply.server_id:
-                link.server_id = reply.server_id
-                sent += 1
-            row.link = link
-            store.upsert(row)
-    return sent
+            _accepted(remote, _key(old), reply, prepare)
+            sent += bool(reply.server_id)
+            if not reply.server_id:
+                reasons.append(remote.safe_text(reply.error))
+    return sent, next(filter(None, reasons), _ROW_PROBLEM)
+
+
+def _accepted(remote: Remote, row_id: str, reply: models.PostingResult, prepare: bool) -> None:
+    row = store.get(row_id)
+    if not row:
+        return
+    link = (row.link or LinkState()).model_copy()
+    link.problem = remote.safe_text(reply.error)
+    link.other_status = reply.status or ""
+    if reply.server_id:
+        link.server_id = reply.server_id
+        if prepare:
+            link.requested_at = _now_iso()
+    if link != row.link:
+        row.link = link
+        store.upsert(row)
 
 
 def check(remote: Remote) -> None:
+    """How the server sees the open rows, and the sent ones: it reads the job mail."""
     rows = [
         r
         for r in store.rows_view().values()
-        if r.link and r.link.server_id and r.status not in TERMINAL_STATUSES
+        if r.link
+        and r.link.server_id
+        and (r.status == "submitted" or r.status not in TERMINAL_STATUSES)
     ]
     for batch in batched(rows, models.MAX_ROWS, strict=False):
         body = models.CheckRequest(server_ids=[r.link.server_id for r in batch])
-        answer = remote.request("check", models.RowsResponse, body)
-        replies = {item.server_id: item for item in answer.rows}
+        answer = _ask(remote, "check", models.RowsResponse, body)
+        replies = {item.server_id: item for item in answer.rows} if answer else {}
         for old in batch:
-            reply = replies.get(old.link.server_id)
-            if not reply:
-                raise Problem()
-            if row := store.get(old.source_job_id):
-                _record(remote, row, reply)
+            if reply := replies.get(old.link.server_id):
+                _record(remote, _key(old), reply)
+            else:
+                _miss(remote, _key(old))
 
 
 def receive(remote: Remote) -> None:
     seen = set()
     while True:
         page = remote.request("ready", models.ReadyResponse)
-        if len(page.applications) > models.MAX_ROWS:
-            raise Problem()
         advanced = False
-        for ready in page.applications:
+        for ready in page.applications[: models.MAX_ROWS]:
             key = (ready.server_id, ready.run_id)
-            if key not in seen:
-                seen.add(key)
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
                 advanced |= bundles.take(remote, ready)
+            except Exception as exc:  # noqa: BLE001 - a broken bundle can fail in many ways
+                if isinstance(exc, Problem) and exc.ends_pass:
+                    raise
+                row = bundles.match(ready, ready.canonical_key)
+                _miss(remote, row.source_job_id if row else ready.server_id)
         if not page.more or not advanced:
             return
+
+
+def forget_requests() -> None:
+    """After a disconnect nothing is being prepared elsewhere any more."""
+    for old in list(store.rows_view().values()):
+        if old.link and old.link.requested_at and (row := store.get(_key(old))) and row.link:
+            row.link.requested_at = ""
+            store.upsert(row)

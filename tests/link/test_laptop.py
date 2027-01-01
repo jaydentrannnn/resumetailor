@@ -91,6 +91,20 @@ class Home:
         self.problem = ""
         self.bundle = None
         self.applied = {}
+        #: server_id -> status, for a server with several rows ("remote" uses `status`).
+        self.rows = {}
+        self.refused_posting = ""
+        self.left_out = set()
+        self.ready = ["remote"]
+
+    def answer(self, server_id):
+        status = self.status if server_id == "remote" else self.rows.get(server_id)
+        return {
+            "server_id": server_id,
+            "known": status is not None,
+            "status": status,
+            "error": self.problem,
+        }
 
     def __call__(self, request):
         path = request.url.path.removeprefix("/api/link/")
@@ -115,31 +129,41 @@ class Home:
                 200,
                 json={
                     "results": [
-                        {"laptop_id": p.laptop_id, "server_id": "remote", "status": self.status}
+                        {"laptop_id": p.laptop_id, "error": self.refused_posting}
+                        if self.refused_posting
+                        else {
+                            "laptop_id": p.laptop_id,
+                            "server_id": "remote",
+                            "status": self.status,
+                        }
                         for p in postings
                     ]
                 },
             )
         if path == "results":
             for result in models.ResultsRequest.model_validate(body).results:
+                if result.server_id in self.left_out:
+                    continue
                 for change in result.changes:
                     self.applied.setdefault(change.change_id, change.status)
         if path == self.lose:
             self.lose = ""
             raise httpx.ReadError(self.connection.access_secret)
         if path in {"check", "results"}:
-            return httpx.Response(
-                200,
-                json={
-                    "rows": [{"server_id": "remote", "status": self.status, "error": self.problem}]
-                },
-            )
+            asked = body.get("server_ids") or [r["server_id"] for r in body.get("results", [])]
+            rows = [self.answer(key) for key in asked if key not in self.left_out]
+            return httpx.Response(200, json={"rows": rows})
         if path == "ready":
             return httpx.Response(
                 200,
                 json={
                     "applications": [
-                        {"server_id": "remote", "run_id": "run-1", "canonical_key": "same"}
+                        {
+                            "server_id": key,
+                            "run_id": "run-1" if key == "remote" else "run-bad",
+                            "canonical_key": "same" if key == "remote" else "",
+                        }
+                        for key in self.ready
                     ]
                     if self.bundle
                     else []
@@ -151,6 +175,8 @@ class Home:
             assert body == {"run_id": "run-1"}
             self.bundle = None
             return httpx.Response(204)
+        if path.endswith("/bundle.zip"):
+            return httpx.Response(409, json={"detail": "no finished resume"})
         raise AssertionError(path)
 
 
@@ -317,7 +343,7 @@ def test_crash_before_row_and_lost_taken_answer(linked, monkeypatch):
             raise OSError("power cut")
 
         m.setattr(store, "upsert", crash)
-        assert laptop.sync_once().problem == "error"
+        assert "1 application" in laptop.sync_once().message
     assert not store.get("remote") and (run / "run.json").is_file()
     linked.lose = "applications/remote/taken"
     assert laptop.sync_once().problem == "unreachable"
@@ -349,7 +375,7 @@ def test_crash_before_row_and_lost_taken_answer(linked, monkeypatch):
 )
 def test_bad_name(linked, name):
     linked.bundle = bundle(name)
-    assert laptop.sync_once().problem == "error"
+    assert "1 application" in laptop.sync_once().message
     assert not runs.run_dir("run-1").exists() and not store.get("remote")
 
 
@@ -367,8 +393,8 @@ def test_bad_zip(linked, bad, monkeypatch):
     if bad in {"size", "wire"}:
         monkeypatch.setattr(models, "MAX_BUNDLE_BYTES", 3000 if bad == "size" else 500)
     if bad == "count":
-        monkeypatch.setattr(models, "MAX_BUNDLE_FILES", 4)
-    assert laptop.sync_once().problem == "error"
+        monkeypatch.setattr(models, "MAX_BUNDLE_FILES", 2)
+    assert "1 application" in laptop.sync_once().message
     assert not runs.run_dir("run-1").exists() and not store.get("remote")
 
 
@@ -528,7 +554,9 @@ def test_held_during_download_and_changed_run_are_left_alone(linked, monkeypatch
     dest = runs.run_dir("run-1")
     dest.mkdir(parents=True)
     (dest / "run.json").write_text("{}")
-    assert laptop.sync_once().problem == "error"
+    view = laptop.sync_once()
+    assert not view.problem and "1 application" in view.message
+    assert store.get("local").link.problem
     assert (dest / "run.json").read_text() == "{}"
     assert store.get("local").job_id == "old"
 
@@ -542,3 +570,185 @@ def test_long_history_sent_in_order_without_repeating_changes(linked):
     assert list(linked.applied) == [
         models.change_id(i, "ready", change.at) for i, change in enumerate(row.status_history)
     ]
+
+
+def add(key, status="ready", history=(), **kwargs):
+    """A saved row whose timeline is ``history`` then ``status``."""
+    row = posting().model_copy(update={"source_job_id": key, **kwargs})
+    for earlier in (*history, status):
+        store.set_status(row, earlier)
+    return store.upsert(row)
+
+
+def test_one_refused_bundle_does_not_stop_the_next(linked):
+    linked.bundle = bundle()
+    linked.ready = ["refused", "remote"]
+    add("refused", "screened_in", source="list")
+    linked.rows["refused"] = "ready"
+    view = laptop.sync_once()
+    assert not view.problem and view.last_sync
+    assert view.message == "1 application couldn’t be synced. We’ll try again."
+    assert store.get("refused").link.problem
+    assert store.get("remote").status == "ready"
+
+
+def test_a_row_the_server_left_out_is_kept_and_the_others_go_on(linked):
+    for key in ("one", "two"):
+        add(key, "submitted", link=LinkState(server_id=key))
+        linked.rows[key] = "submitted"
+    linked.left_out = {"one"}
+    view = laptop.sync_once()
+    assert not view.problem and "1 application" in view.message
+    assert view.pending_changes == 1
+    assert store.get("one").link.problem and not store.get("one").link.sent_changes
+    assert store.get("two").link.sent_changes == 1
+    linked.left_out = set()
+    view = laptop.sync_once()
+    assert not view.message and not view.pending_changes
+    assert not store.get("one").link.problem
+
+
+def test_a_missing_description_file_holds_up_only_its_own_posting(linked):
+    add("lost", "jd_fetched", jd_text_path="C:/nowhere/jd.txt")
+    add("fine", "jd_fetched")
+    view = laptop.sync_once()
+    assert not view.problem and "1 application" in view.message
+    assert not store.get("lost").link.server_id and store.get("lost").link.problem
+    assert store.get("fine").link.server_id == "remote"
+
+
+def test_a_server_error_about_one_bundle_is_not_an_outage(linked, monkeypatch):
+    assert Problem("unreachable").ends_pass and not Problem("error").ends_pass
+    for code, ends in ((500, False), (502, True), (530, True)):
+        linked.failure = httpx.Response(code)
+        with laptop._remote(linked.connection) as remote, pytest.raises(Problem) as exc:
+            remote.read("applications/remote/bundle.zip")
+        assert exc.value.ends_pass is ends
+
+
+def test_rows_both_sides_already_had_are_linked_once(linked):
+    add("same", "skipped", ["ready"], source="list")
+    add("newer", "submitted", ["ready"], source="list")
+    add("laptop-only", "ready", source="list")
+    linked.rows = {"same": "skipped", "newer": "ready"}
+    laptop.sync_once()
+    assert store.get("same").link.server_id == "same"
+    assert store.get("same").link.sent_changes == 2
+    assert not (store.get("laptop-only").link or LinkState()).server_id
+    sent = [r for p, b in linked.requests if p == "results" for r in b["results"]]
+    assert [r["server_id"] for r in sent] == ["newer"]
+    assert [c["status"] for c in sent[0]["changes"]] == ["ready", "submitted"]
+    linked.requests.clear()
+    laptop.sync_once()
+    asked = [i for p, b in linked.requests if p == "check" for i in b["server_ids"]]
+    assert "laptop-only" not in asked
+    linked.requests.clear()
+    laptop.connect(linked.code)
+    laptop.sync_once()
+    assert any("laptop-only" in b.get("server_ids", []) for _, b in linked.requests)
+
+
+def test_a_job_finished_here_is_linked_when_offered(linked):
+    add("other-id", "submitted", canonical_key="same", source="list")
+    linked.bundle = bundle()
+    linked.status = "ready"
+    laptop.sync_once()
+    row = store.get("other-id")
+    assert row.status == "submitted" and not row.job_id and row.link.server_id == "remote"
+    laptop.sync_once()
+    assert "submitted" in linked.applied.values()
+
+
+def test_taking_a_run_already_here_links_the_row(linked):
+    add("other-id", canonical_key="same", source="list", job_id="run-1")
+    folder = runs.run_dir("run-1")
+    folder.mkdir(parents=True)
+    (folder / "run.json").write_text("{}")
+    linked.bundle = bundle()
+    linked.status = "ready"
+    laptop.sync_once()
+    link = store.get("other-id").link
+    assert (link.server_id, link.run_id) == ("remote", "run-1")
+    assert not linked.bundle and not any("bundle" in p for p, _ in linked.requests)
+
+
+@pytest.mark.parametrize(
+    ("here", "there", "after"),
+    [
+        ("submitted", "rejected", "rejected"),
+        ("submitted", "interview", "interview"),
+        ("submitted", "skipped", "submitted"),
+        ("submit_unconfirmed", "submitted", "submitted"),
+        ("submit_unconfirmed", "skipped", "submit_unconfirmed"),
+        ("awaiting_review", "submitted", "submitted"),
+        ("awaiting_review", "skipped", "awaiting_review"),
+        ("awaiting_review", "screened_out", "awaiting_review"),
+        ("ready", "skipped", "skipped"),
+        ("interview", "rejected", "interview"),
+        ("filling", "submitted", "filling"),
+    ],
+)
+def test_the_status_that_says_more_wins(linked, here, there, after):
+    add("remote", here, link=LinkState(server_id="remote", sent_changes=1))
+    linked.status = there
+    laptop.sync_once()
+    assert store.get("remote").status == after
+
+
+def test_a_busy_row_is_closed_on_a_later_pass(linked, monkeypatch):
+    add("remote", link=LinkState(server_id="remote", sent_changes=1))
+    linked.status = "submitted"
+    with operations.rows_idle(["remote"]):
+        laptop.sync_once()
+        assert store.get("remote").status == "ready"
+    laptop.sync_once()
+    assert store.get("remote").status == "submitted"
+
+
+def test_a_mark_from_the_server_can_be_undone_here(linked):
+    """It is sent back, so the server knows the next change corrects it."""
+    add("remote", link=LinkState(server_id="remote", sent_changes=1))
+    linked.status = "submitted"
+    laptop.sync_once()
+    laptop.sync_once()
+    row = store.get("remote")
+    store.undo_terminal(row, "Undo")
+    store.upsert(row)
+    linked.status = "ready"
+    laptop.sync_once()
+    assert list(linked.applied.values()) == ["submitted", "ready"]
+    assert store.get("remote").status == "ready"
+
+
+def prepare(*ids):
+    return operations.start(
+        ApplyOperationRequest(
+            action="prepare", application_ids=list(ids), model_provider="ollama", model_name="test"
+        )
+    )
+
+
+def test_prepare_says_why_a_posting_was_not_sent(linked):
+    add("stub", "discovered", capture_stub=True)
+    add("review", "awaiting_review")
+    for key, reason in (("stub", "description"), ("review", "review")):
+        op = prepare(key)
+        assert op.message.startswith("Could not send 1:") and reason in op.message
+        assert not store.get(key).link
+    add("job", "jd_fetched")
+    linked.refused_posting = "The server could not read this posting."
+    op = prepare("job")
+    assert op.message == "Could not send 1: The server could not read this posting."
+    assert not store.get("job").link.requested_at
+    assert store.get("job").link.problem == linked.refused_posting
+
+
+def test_a_requested_posting_stays_open_while_the_server_still_shows_it_screened_out(linked):
+    add("job", "jd_fetched")
+    linked.status = "screened_out"
+    prepare("job")
+    laptop.sync_once()
+    row = store.get("job")
+    assert row.status == "jd_fetched" and row.link.requested_at
+    laptop.disconnect()
+    assert not store.get("job").link.requested_at

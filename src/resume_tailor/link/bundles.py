@@ -60,7 +60,8 @@ def _unpack(data: bytes, folder: Path, ready: models.ReadyApplication) -> Applic
         for entry in archive.infolist():
             _check_name(entry)
             name = entry.filename
-            if len(seen) >= models.MAX_BUNDLE_FILES or name.casefold() in seen:
+            # The limit is on the run's files; the manifest and the JD come on top.
+            if len(seen) >= models.MAX_BUNDLE_FILES + 2 or name.casefold() in seen:
                 raise Problem()
             seen.add(name.casefold())
             target = folder / name
@@ -102,12 +103,20 @@ def _unpack(data: bytes, folder: Path, ready: models.ReadyApplication) -> Applic
     return posting
 
 
-def _match(ready: models.ReadyApplication, canonical: str) -> Application | None:
+def match(ready: models.ReadyApplication, canonical: str) -> Application | None:
     rows = store.rows_view().values()
     for row in rows:
         if row.link and row.link.server_id == ready.server_id:
             return store.get(row.source_job_id)
     return (store.get(canonical) if canonical else None) or store.get(ready.server_id)
+
+
+def link_row(row: Application, server_id: str, status: str) -> None:
+    """Remember the server's copy of ``row``. Its history is sent when the two differ."""
+    row.link = row.link or LinkState()
+    row.link.server_id = server_id
+    row.link.other_status = status
+    row.link.sent_changes = len(row.status_history) if row.status == status else 0
 
 
 def protected(row: Application) -> bool:
@@ -139,7 +148,7 @@ def _publish(staged: Path, destination: Path) -> None:
 def _install(ready: models.ReadyApplication, folder: Path, destination: Path, data: bytes) -> bool:
     incoming = _unpack(data, folder, ready)
     jd = (folder / models.BUNDLE_JD).read_text("utf-8")
-    row = _match(ready, incoming.canonical_key) or incoming
+    row = match(ready, incoming.canonical_key) or incoming
     if protected(row):
         return False
     with ExitStack() as stack:
@@ -176,8 +185,16 @@ def take(remote: Remote, ready: models.ReadyApplication) -> bool:
     path = application_path(ready.server_id)
     taken = models.TakenRequest(run_id=ready.run_id)
     destination = runs.run_dir(ready.run_id)
-    row = _match(ready, ready.canonical_key)
-    if not (row and row.job_id == ready.run_id and (destination / "run.json").is_file()):
+    row = match(ready, ready.canonical_key)
+    if row and not (row.link and row.link.server_id):
+        # Even when the run is not wanted: the server must hear it was finished here.
+        link_row(row, ready.server_id, "ready")
+        store.upsert(row)
+    if row and row.job_id == ready.run_id and (destination / "run.json").is_file():
+        if row.link.run_id != ready.run_id:
+            row.link.run_id = ready.run_id
+            store.upsert(row)
+    else:
         if row and (protected(row) or operations.row_busy(row.source_job_id)):
             return False
         destination.parent.parent.mkdir(parents=True, exist_ok=True)
