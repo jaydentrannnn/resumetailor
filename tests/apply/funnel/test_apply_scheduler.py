@@ -121,3 +121,71 @@ def test_run_now_refuses_while_busy():
     started: list[datetime] = []
     assert _run_now(datetime(2026, 9, 25, 13, 0), busy=True, started=started) is False
     assert started == []
+
+
+# -- a run the app stopped under ------------------------------------------------------
+
+
+def _restart_app(monkeypatch, name: str) -> None:
+    monkeypatch.setattr(scheduler, "_PROCESS", name)
+
+
+def test_a_run_cut_short_is_tried_once_more_that_day(monkeypatch):
+    started: list[datetime] = []
+    assert _tick(datetime(2026, 9, 25, 2, 0), started=started) == "run"
+    assert scheduler.first_try_at() is None
+    first = scheduler.load_state()["first_try_at"]
+    _restart_app(monkeypatch, "second")
+    assert _tick(datetime(2026, 9, 25, 9, 0), busy=True, started=started) == "busy"
+    assert _tick(datetime(2026, 9, 25, 9, 1), started=started) == "run"
+    assert scheduler.first_try_at() == first
+    assert _tick(datetime(2026, 9, 25, 9, 2), started=started) == "done"
+    _restart_app(monkeypatch, "third")
+    assert _tick(datetime(2026, 9, 25, 10, 0), started=started) == "done"
+    assert _tick(datetime(2026, 9, 26, 2, 0), started=started) == "run"
+    assert scheduler.first_try_at() is None
+    assert len(started) == 3
+
+
+def test_a_finished_run_is_not_tried_again(monkeypatch):
+    started: list[datetime] = []
+    _tick(datetime(2026, 9, 25, 2, 0), started=started)
+    scheduler.finished()
+    _restart_app(monkeypatch, "second")
+    assert _tick(datetime(2026, 9, 25, 9, 0), started=started) == "done"
+    assert len(started) == 1
+
+
+def test_a_cut_short_run_waits_for_its_day_only(monkeypatch):
+    """Yesterday's unfinished run is simply today's run, at its own time."""
+    _tick(datetime(2026, 9, 25, 2, 0))
+    _restart_app(monkeypatch, "second")
+    assert _tick(datetime(2026, 9, 26, 1, 0)) == "wait"
+
+
+def test_state_from_an_older_version_is_not_taken_for_a_cut_short_run():
+    scheduler._save_state(last_run_date="2026-09-25", last_started_at="2026-09-25T02:00:00")
+    assert _tick(datetime(2026, 9, 25, 9, 0)) == "done"
+
+
+def test_run_now_cut_short_is_tried_again(monkeypatch):
+    started: list[datetime] = []
+    _run_now(datetime(2026, 9, 25, 13, 0), started=started)
+    _restart_app(monkeypatch, "second")
+    assert _tick(datetime(2026, 9, 25, 14, 0), started=started) == "run"
+
+
+@pytest.mark.parametrize(("stopping", "recorded"), [(False, True), (True, False)])
+def test_the_app_records_the_end_unless_it_is_shutting_down(monkeypatch, stopping, recorded):
+    from resume_tailor.web import app as web_app
+
+    def fails(**_kwargs):
+        raise RuntimeError("no resume")
+
+    monkeypatch.setattr(web_app.apply_daily, "run_daily", fails)
+    (web_app._scheduler_stop.set if stopping else web_app._scheduler_stop.clear)()
+    _tick(datetime(2026, 9, 25, 2, 0))
+    with pytest.raises(RuntimeError):
+        web_app._run_scheduled()
+    web_app._scheduler_stop.clear()
+    assert ("last_finished_at" in scheduler.load_state()) is recorded

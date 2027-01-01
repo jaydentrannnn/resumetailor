@@ -10,7 +10,6 @@ other's `.docx` / `.pdf`. JD and score caches stay in the shared `config.CACHE_D
 from __future__ import annotations
 
 import logging
-import queue
 import shutil
 import threading
 import traceback
@@ -26,13 +25,30 @@ from resume_tailor.web.schemas import (
     RunMetadata,
 )
 
-from . import job_outputs, job_routing, job_tailor_run, job_types
+from . import job_outputs, job_routing, job_store, job_tailor_run, job_types
 
 logger = logging.getLogger(__name__)
 
+_STOPPED = "The app stopped during this run. It starts again with the app."
+_GAVE_UP = (
+    "The app stopped twice during this run, so it was not started a third time. "
+    "Tailor this job again to retry."
+)
+
+
+def _context(job: job_types.Job) -> config.RunContext:
+    """The paths and vocabulary of the profile the job belongs to."""
+    if job.workspace_id is None:
+        return config.default_context()
+    return config.context_for_workspace(job.workspace_id)
+
 
 class JobQueue:
-    """Process-wide queue that dispatches up to the configured concurrent jobs."""
+    """Process-wide queue that dispatches up to the configured concurrent jobs.
+
+    Every queued or running job is also a file (`job_store`), so `restore` carries on
+    after a restart where the app stopped.
+    """
 
     #: Retained job records are never pruned by time — a long-running server process
     #: (this is a `daemon` background thread with no natural end) would otherwise grow
@@ -46,20 +62,25 @@ class JobQueue:
     def __init__(self) -> None:
         """Create an empty queue. The worker thread starts on the first `submit`."""
         self._jobs: dict[str, job_types.Job] = {}
-        self._pending: queue.Queue[str] = queue.Queue()
         self._lock = threading.Lock()
         self._idle = threading.Condition(self._lock)
         self._active = 0
         self._worker: threading.Thread | None = None
-        self._order: list[str] = []  # job ids still waiting, in queue order
+        self._order: list[str] = []  # job ids still waiting, in the order they will run
+        self._stopping = threading.Event()
 
     def submit(
         self,
         jd_text: str,
         settings: JobSettings,
         metadata: RunMetadata | None = None,
+        priority: job_types.JobPriority = "user",
     ) -> tuple[job_types.Job, int]:
-        """Enqueue a run. Returns `(job, 1-based queue position)`."""
+        """Enqueue a run. Returns `(job, 1-based queue position)`.
+
+        A ``user`` job waits ahead of every ``background`` one (the nightly run's); a
+        running job is never interrupted for it.
+        """
         job_id = uuid.uuid4().hex[:12]
         workspace_id = config.active_workspace_id()
         guidance = job_routing.tailoring_guidance(settings, workspace_id)
@@ -75,14 +96,108 @@ class JobQueue:
             metadata=metadata,
             guidance=guidance,
             resume=resume,
+            priority=priority,
         )
-        with self._lock:
-            self._jobs[job_id] = job
-            self._order.append(job_id)
-            self._ensure_worker()
+        job_store.save(job)  # before it can run, so its end always finds the file to remove
+        with self._idle:
+            self._enqueue(job)
             self._prune_old_jobs()
-        self._pending.put(job_id)
         return job, self.queue_position(job_id)
+
+    def _enqueue(self, job: job_types.Job) -> None:
+        """Add a waiting job at its place. Caller holds the lock."""
+        self._jobs[job.job_id] = job
+        place = len(self._order)
+        if job.priority == "user":
+            place = next(
+                (i for i, jid in enumerate(self._order)
+                 if self._jobs[jid].priority != "user"),
+                place,
+            )
+        self._order.insert(place, job.job_id)
+        self._ensure_worker()
+        self._idle.notify_all()
+
+    def restore(self) -> int:
+        """Queue again every job the last process left unfinished; returns how many.
+
+        Called once at startup, before anything else looks for orphaned work. Jobs keep
+        their ID, profile, inputs and order. One that had in fact ended only gets its
+        Apply row settled, and one cut short `job_store.MAX_ATTEMPTS` times is failed.
+        """
+        self._stopping.clear()
+        waiting: list[job_types.Job] = []
+        for job in job_store.load_all():
+            try:
+                if run := job_store.finished_run(job):
+                    job_store.adopt_result(job, run)
+                    self._settle(job)
+                elif job.attempts >= job_store.MAX_ATTEMPTS:
+                    self._give_up(job)
+                else:
+                    self._update_row(job, reopen=True)
+                    waiting.append(job)
+            except Exception:  # noqa: BLE001 - one bad job must not block startup
+                logger.exception("could not restore tailoring job %s", job.job_id)
+        with self._idle:  # all at once, so the first to start is the first in line
+            for job in waiting:
+                self._enqueue(job)
+        return len(waiting)
+
+    def stop(self) -> None:
+        """The app is shutting down: start nothing more, and record no failure the
+        shutdown itself causes, so those jobs run again at the next start."""
+        self._stopping.set()
+
+    def _give_up(self, job: job_types.Job) -> None:
+        job.error = _GAVE_UP
+        job.emit(ProgressEvent(stage="error", message=_GAVE_UP, detail={}))
+        with config.use_context(_context(job)):
+            job.out_dir = runs.run_dir(job.job_id)
+            job_outputs._persist_run_record(job, "failed")
+        job.status = "failed"
+        with self._lock:
+            self._jobs[job.job_id] = job
+        self._settle(job)
+
+    def _settle(self, job: job_types.Job) -> None:
+        """A job reached its end: write its packet, finish the Apply row of a restored
+        one (the thread that waited for it is gone), and drop its file."""
+        if job.status == "succeeded":
+            try:
+                from resume_tailor.apply.funnel import packet as apply_packet
+
+                with config.use_context(_context(job)):
+                    apply_packet.write_packet(job.job_id)
+            except Exception as exc:  # noqa: BLE001 - never fail a finished run
+                job.emit(
+                    ProgressEvent(
+                        stage="packet", message=f"Packet build failed: {exc}", detail={}
+                    )
+                )
+        if job.restored:
+            try:
+                self._update_row(job)
+            except Exception:  # noqa: BLE001 - the run itself is done and kept
+                logger.exception("could not update the application of job %s", job.job_id)
+        job_store.remove(job)
+
+    @staticmethod
+    def _update_row(job: job_types.Job, *, reopen: bool = False) -> None:
+        """Show on the Apply row a restored job tailors, if it still does, that the job
+        is waiting again (``reopen``) or how it ended."""
+        row_id = job.metadata.source_job_id if job.metadata else ""
+        if not row_id:
+            return
+        from resume_tailor.apply.funnel import daily_rows, store
+
+        with config.use_context(_context(job)):
+            app = store.get(row_id)
+            if (
+                app is not None and app.job_id == job.job_id
+                and app.status in ("tailoring", "tailor_failed")
+            ):
+                (daily_rows.reopen_tailoring if reopen else daily_rows.finish_tailoring)(app, job)
 
     def _prune_old_jobs(self) -> None:
         """Drop the oldest terminal jobs once retained history exceeds
@@ -126,10 +241,8 @@ class JobQueue:
         """Request cancellation of a queued or running job.
 
         A queued job is cancelled immediately — the worker thread hasn't touched it —
-        by pulling it out of `self._order` and marking it terminal directly here.
-        `_run_loop` still eventually dequeues its id from `self._pending` (a plain
-        `queue.Queue` has no way to remove an item early) but skips it once the status
-        is no longer "queued". A running job only has its `cancel_requested` flag set:
+        by pulling it out of `self._order` and marking it terminal directly here. A
+        running job only has its `cancel_requested` flag set:
         `_execute` notices it at the next checkpoint between pipeline stages, not
         mid-LLM-call, so the job may keep running briefly after this returns. Returns
         `None` (nothing to cancel) if the job doesn't exist or is already terminal.
@@ -147,6 +260,7 @@ class JobQueue:
                         stage="cancel", message="Cancelled before it started.", detail={}
                     )
                 )
+                job_store.remove(job)
                 self._idle.notify_all()
                 return job
             if job.status == "running":
@@ -195,17 +309,10 @@ class JobQueue:
     def _run_loop(self) -> None:
         """Dispatch waiting jobs when their requested concurrency has room."""
         while True:
-            job_id = self._pending.get()
             with self._idle:
-                job = self._jobs.get(job_id)
-                while job is not None and job.status == "queued" and (
-                    self._active >= job.settings.max_concurrent_jobs
-                ):
+                while not self._can_start():
                     self._idle.wait()
-                if job is None or job.status != "queued":
-                    continue
-                if job_id in self._order:
-                    self._order.remove(job_id)
+                job = self._jobs[self._order.pop(0)]
                 self._active += 1
                 job.status = "running"
                 job.emit(
@@ -213,38 +320,35 @@ class JobQueue:
                 )
             threading.Thread(
                 target=config.run_in_context(self._run_job),
-                args=(job,), name=f"job-{job_id}", daemon=True,
+                args=(job,), name=f"job-{job.job_id}", daemon=True,
             ).start()
+
+    def _can_start(self) -> bool:
+        """Whether the first waiting job may start now. Caller holds the lock."""
+        if not self._order or self._stopping.is_set():
+            return False
+        return self._active < self._jobs[self._order[0]].settings.max_concurrent_jobs
 
     def _run_job(self, job: job_types.Job) -> None:
         """Finish one dispatched job and release its queue slot."""
         try:
+            job.attempts += 1
+            job_store.save(job)
             try:
                 logs.call_in_context(job.job_id, self._execute, job)
                 job_outputs._persist_run_record(job, "succeeded")
                 job.status = "succeeded"
-                try:
-                    from resume_tailor.apply.funnel import packet as apply_packet
-
-                    context = (
-                        config.context_for_workspace(job.workspace_id)
-                        if job.workspace_id is not None else config.default_context()
-                    )
-                    with config.use_context(context):
-                        apply_packet.write_packet(job.job_id)
-                except Exception as exc:  # noqa: BLE001 - never fail a finished run
-                    job.emit(
-                        ProgressEvent(
-                            stage="packet",
-                            message=f"Packet build failed: {exc}",
-                            detail={},
-                        )
-                    )
             except job_types.JobCancelled:
                 job.emit(ProgressEvent(stage="cancel", message="Run cancelled.", detail={}))
                 job_outputs._persist_run_record(job, "cancelled")
                 job.status = "cancelled"
             except BaseException as exc:  # noqa: BLE001 - surface any failure to the UI
+                if self._stopping.is_set():
+                    # The interpreter is going away under the run (no new threads, no
+                    # network). Not its own failure: the file stays and it runs again.
+                    job.error = _STOPPED
+                    job.status = "failed"
+                    return
                 # `Exception` alone left a `SystemExit`/`KeyboardInterrupt`/
                 # `RecursionError`-flavoured failure with the job frozen at "running"
                 # forever: `busy()` scans for exactly that status, so every mutating
@@ -267,12 +371,10 @@ class JobQueue:
                 finally:
                     job.status = "failed"
                 if not isinstance(exc, Exception):
+                    self._settle(job)
                     raise
-            context = (
-                config.context_for_workspace(job.workspace_id)
-                if job.workspace_id is not None else config.default_context()
-            )
-            with config.use_context(context):
+            self._settle(job)
+            with config.use_context(_context(job)):
                 housekeeping.run()
         finally:
             with self._idle:
@@ -281,11 +383,7 @@ class JobQueue:
 
     def _execute(self, job: job_types.Job) -> None:
         """Run one job in its workspace context."""
-        context = (
-            config.context_for_workspace(job.workspace_id)
-            if job.workspace_id is not None else config.default_context()
-        )
-        with config.use_context(context), model_queue.observe(job.emit, job.check_cancelled):
+        with config.use_context(_context(job)), model_queue.observe(job.emit, job.check_cancelled):
             industries.bind(job.guidance)
             self._execute_in_context(job)
 

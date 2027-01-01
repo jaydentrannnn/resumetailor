@@ -18,6 +18,7 @@ from resume_tailor.apply.funnel import screen as screen_mod
 from resume_tailor.apply.funnel.screen import ScreenResult
 from resume_tailor.pipeline import coverage as coverage_mod
 from resume_tailor.pipeline.posting_guard import GuardFindings
+from resume_tailor.web.job_types import Job
 from resume_tailor.web.schemas import ApplySettings, JobSettings
 
 _LOG_LOCK = threading.Lock()
@@ -59,6 +60,10 @@ def _today() -> str:
 def _now_iso() -> str:
     """Return the current UTC timestamp in ISO-8601 form."""
     return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+def added_since(at: str) -> int:
+    """How many applications were added at or after ``at`` (as `_now_iso` writes it)."""
+    return sum(app.discovered_at >= at for app in store.load_all().values())
 
 def _log_path(date: str) -> Path:
     """Path for the daily text log under ``APPLICATIONS_OUTPUT_DIR``."""
@@ -252,6 +257,36 @@ def adopt_run_coverage(
     screen.coverage = matched / total if total else 1.0
     screen.page_coverage_matched = page
     return True
+
+def finish_tailoring(app: store_models.Application, job: Job | None) -> bool:
+    """Record how the row's tailor job ended; True when the row is ready.
+
+    Called by the thread that waited for the job (None when that timed out), or by the
+    job queue itself for a job brought back after a restart.
+    """
+    if job is None or job.status != "succeeded":
+        err = job.error if job is not None else "timed out waiting for tailor job"
+        store.set_status(app, "tailor_failed", note=err or job.status)
+        app.error = err
+        store.upsert(app)
+        return False
+    if (report := job.report) is not None:
+        adopt_run_coverage(
+            app, (report.coverage_matched, report.coverage_total, report.page_coverage_matched)
+        )
+    store.set_status(app, "ready", note=f"tailored as {job.job_id}")
+    app.error = None
+    store.upsert(app)
+    return True
+
+
+def reopen_tailoring(app: store_models.Application, job: Job) -> None:
+    """The row's tailor job was picked up again after a restart."""
+    if app.status != "tailoring":
+        store.set_status(app, "tailoring", note=f"tailoring {job.job_id} continues after a restart")
+        app.error = None
+        store.upsert(app)
+
 
 def _job_settings(
     base: JobSettings, apply: ApplySettings, *, ats: str | None = None

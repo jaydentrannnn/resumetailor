@@ -11,6 +11,9 @@ day, and a machine that was asleep or off at 02:00 never ran at all.
   automation pause (which guards submits) does not hold it back.
 - **Persistence.** The last run date is stored per profile in
   ``<DATA_DIR>/apply_scheduler.json``, so a restart the same day does not run twice.
+- **Cut short.** A run the app stopped under is tried once more that day, at the next
+  start. `finished` marks its end; a run that ended in an error counts as ended. Postings
+  the first try reached are known by then, so the second only takes the rest.
 
 Only the active profile is scheduled: running another profile's pass means rebinding
 the process-wide config paths under the user (see CLAUDE.md, single process), which
@@ -21,8 +24,9 @@ from __future__ import annotations
 
 import json
 import threading
+import uuid
 from collections.abc import Callable
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -34,6 +38,11 @@ STATE_FILENAME = "apply_scheduler.json"
 Decision = Literal["run", "wait", "done", "invalid"]
 
 _STATE_LOCK = threading.Lock()
+
+#: The nightly pass starts at most this often a day, the first try included.
+MAX_ATTEMPTS = 2
+#: This process. A run some other process started and never finished was cut short.
+_PROCESS = uuid.uuid4().hex
 
 
 def parse_schedule_time(value: str) -> time | None:
@@ -144,10 +153,37 @@ def run_now(
     }
     due = parse_schedule_time(schedule_time)
     if due is not None and current.time() >= due:
-        fields["last_run_date"] = current.date().isoformat()
+        fields |= {
+            "last_run_date": current.date().isoformat(), "attempts": 1,
+            "first_try_at": _utc_now(), "running_in": _PROCESS,
+        }
     _save_state(**fields)
     start()
     return True
+
+
+def finished() -> None:
+    """The started run ended, well or badly: it is not tried again today."""
+    _save_state(running_in=None, last_finished_at=datetime.now().isoformat(timespec="seconds"))
+
+
+def first_try_at() -> str | None:
+    """When the run started last is a second try: the UTC time the first one started."""
+    state = load_state()
+    return state.get("first_try_at") if state.get("attempts", 0) > 1 else None
+
+
+def _utc_now() -> str:
+    """The format of `store_models.Application.discovered_at`, so the two compare."""
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def _cut_short(state: dict[str, Any], today: date) -> bool:
+    return (
+        _parse_date(state.get("last_run_date")) == today
+        and state.get("running_in") not in (None, _PROCESS)
+        and state.get("attempts", 0) < MAX_ATTEMPTS
+    )
 
 
 def tick(
@@ -174,7 +210,8 @@ def tick(
         if state.get("last_error") != message:
             _save_state(last_error=message)
         return decision
-    if decision != "run":
+    again = decision == "done" and _cut_short(state, current.date())
+    if decision != "run" and not again:
         return decision
     if busy():
         return "busy"
@@ -183,6 +220,9 @@ def tick(
         last_run_date=current.date().isoformat(),
         last_started_at=current.isoformat(timespec="seconds"),
         last_error=None,
+        attempts=state["attempts"] + 1 if again else 1,
+        first_try_at=state.get("first_try_at") if again else _utc_now(),
+        running_in=_PROCESS,
     )
     start()
-    return decision
+    return "run"

@@ -34,6 +34,8 @@ FORMAT_VERSION = 1
 #: Never exported: credentials and machine-local state.
 _EXCLUDED_NAMES = frozenset({"secrets.enc", ".secret_key", ".session_token"})
 _EXCLUDED_SUFFIXES = (".db-wal", ".db-shm", ".tmp")
+#: `web.job_store.FOLDER`: unfinished tailoring jobs belong to the running app.
+_QUEUE_FOLDER = "tailor_queue"
 _ROOTS = ("DATA_DIR", "TEMPLATES_DIR", "OUTPUT_DIR")
 MAX_IMPORT_BYTES = 2 * 1024**3
 MAX_IMPORT_FILES = 50_000
@@ -117,6 +119,8 @@ def _write_export(target_path: Path, workspace_id: str, *, include_output: bool)
             prefix = root_key.removesuffix("_DIR").lower()
             for path in sorted(root.rglob("*")):
                 if not path.is_file() or _skip(path):
+                    continue
+                if root_key == "DATA_DIR" and path.relative_to(root).parts[0] == _QUEUE_FOLDER:
                     continue
                 arcname = f"{prefix}/{path.relative_to(root).as_posix()}"
                 if path.name == db.DB_NAME:
@@ -249,6 +253,8 @@ def import_zip(
                 target = roots[safe.parts[0]].joinpath(*safe.parts[1:])
                 if safe.parts[0] == "data" and safe.parts[1:] == ("workspace.json",):
                     continue  # the new profile keeps its own identity file
+                if safe.parts[:2] == ("data", _QUEUE_FOLDER):
+                    continue  # an import never starts AI runs at the next launch
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as src_member, target.open("wb") as dest:
                     shutil.copyfileobj(src_member, dest)

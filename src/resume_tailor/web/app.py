@@ -29,9 +29,10 @@ from resume_tailor.apply.funnel import daily_progress, mail_sync
 from resume_tailor.apply.funnel import operations as apply_operations
 from resume_tailor.apply.funnel import scheduler as apply_scheduler
 from resume_tailor.content import data, data_transfer
-from resume_tailor.infra import appearance, fake_llm, housekeeping, logs
+from resume_tailor.infra import appearance, fake_llm, housekeeping, logs, server_lock
 from resume_tailor.web import (
     coverage_rescore,
+    jobs,
     security,
     skill_refresh,
     template_migration,
@@ -51,9 +52,17 @@ def _apply_busy() -> bool:
     return daily_progress.daily_busy() or apply_operations.active() is not None
 
 
+def _run_scheduled() -> None:
+    try:
+        apply_daily.run_daily(first_try_at=apply_scheduler.first_try_at())
+    finally:
+        if not _scheduler_stop.is_set():  # a shutdown cut it short; the next start retries it
+            apply_scheduler.finished()
+
+
 def _start_daily_run() -> None:
     threading.Thread(
-        target=apply_daily.run_daily,
+        target=_run_scheduled,
         name="apply-daily-scheduled",
         daemon=True,
     ).start()
@@ -92,6 +101,36 @@ def _mail_sync_loop(stop: threading.Event) -> None:
             return
 
 
+def _restore_tailoring() -> None:
+    """Queue the last process's unfinished tailoring jobs again, then settle the Apply
+    rows no job is left for (in that order: a row whose job came back is no orphan)."""
+    try:
+        restored = jobs.get_queue().restore()
+    except Exception:  # noqa: BLE001 — an unreadable queue must not block startup
+        _log.exception("could not restore unfinished tailoring jobs")
+    else:
+        if restored:
+            _log.info("continuing %d tailoring job(s) from before the restart", restored)
+    try:
+        recovered = apply_daily.recover_orphaned_tailoring()
+    except Exception:  # noqa: BLE001 — a bad store must not block startup
+        _log.exception("could not recover orphaned tailoring rows")
+    else:
+        if recovered:
+            _log.info("marked %d orphaned tailoring row(s) tailor_failed", recovered)
+
+
+def _resume_prepare() -> None:
+    try:
+        for operation in apply_operations.resume_interrupted():
+            _log.info(
+                "continuing Prepare after the restart as %s, %d posting(s) left",
+                operation.operation_id, operation.total,
+            )
+    except Exception:  # noqa: BLE001 — the applicant can still start it by hand
+        _log.exception("could not continue an interrupted Prepare")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Resolve the active workspace (migrating the legacy layout on first boot)."""
@@ -109,13 +148,11 @@ async def lifespan(app: FastAPI):
         web_state.migrated_from_legacy = result.migrated
     # Before serving: no request may see a half-converted template. Never raises.
     template_migration.migrate_all()
-    try:
-        recovered = apply_daily.recover_orphaned_tailoring()
-    except Exception:  # noqa: BLE001 — a bad store must not block startup
-        _log.exception("could not recover orphaned tailoring rows")
+    only_server = server_lock.claim()
+    if only_server:
+        _restore_tailoring()
     else:
-        if recovered:
-            _log.info("marked %d orphaned tailoring row(s) tailor_failed", recovered)
+        _log.warning("another ResumeTailor is running on this data; its work is left to it")
     try:
         # Before the row sync below, so Apply rows pick up the re-scored figures.
         rescored = coverage_rescore.run()
@@ -128,6 +165,8 @@ async def lifespan(app: FastAPI):
         apply_daily.sync_run_coverage()
     except Exception:  # noqa: BLE001 — a display backfill must not block startup
         _log.exception("could not sync application coverage from run reports")
+    if only_server:
+        _resume_prepare()  # before the scheduler starts, so tonight's run waits for it
     try:
         # Fill any bullet-skill inferences the cache lacks (a new model, an upgrade's key
         # migration) in the background, before a batch needs them. A no-op when warm.
@@ -154,6 +193,7 @@ async def lifespan(app: FastAPI):
     from resume_tailor.infra import vertex_oauth
     vertex_oauth.cancel_all()
     answer_harvest.stop()
+    jobs.get_queue().stop()
     _scheduler_stop.set()
     scheduler.join(timeout=2.0)
     mail_checker.join(timeout=2.0)

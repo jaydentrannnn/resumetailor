@@ -34,8 +34,9 @@ def registry_edit_idle():
 def recover_orphaned_tailoring() -> int:
     """Mark ``tailoring`` rows whose tailor job no longer exists as ``tailor_failed``.
 
-    Tailor jobs live in process memory, so a server restart orphans any row that was
-    mid-tailoring; without this it would show "tailoring" forever. Returns the count.
+    The job queue brings its own jobs back first (`JobQueue.restore`), and their rows are
+    left alone. A row without one (stopped before its job was queued) would otherwise show
+    "tailoring" forever. Returns the count.
     """
     queue = get_queue()
     recovered = 0
@@ -217,6 +218,7 @@ def run_daily(
     log: Callable[[str], None] = print,
     on_progress: daily_progress.ProgressCallback | None = None,
     should_cancel: Callable[[], bool] = lambda: False,
+    first_try_at: str | None = None,
 ) -> daily_progress.DailySummary:
     """Execute one discover → fetch → screen → tailor pass over this run's new postings.
 
@@ -225,6 +227,8 @@ def run_daily(
     ``fetch_only`` (Find jobs) stops each row after the JD fetch and no-LLM prefilter.
     ``should_cancel`` is checked before each source and each posting (audit #24): what
     finished stays, the rest is left for the next pass, and ``reason`` says "cancelled".
+    ``first_try_at`` is set when a restart cut today's run short and this is its second
+    try: the postings added since then count towards the daily limit.
     Idempotent on known ids."""
     if not daily_progress._DAILY_LOCK.acquire(blocking=False):
         return daily_progress.DailySummary(
@@ -281,6 +285,8 @@ def run_daily(
             on_progress=on_progress, should_cancel=should_cancel,
         )
         cap = limit if limit is not None else settings.max_new_per_day
+        if first_try_at:
+            cap = max(0, cap - daily_rows.added_since(first_try_at))
         to_process = daily_batch._rows_to_process(all_new, cap=cap)
 
         index = store.build_index()

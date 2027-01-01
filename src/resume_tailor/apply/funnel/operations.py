@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -45,8 +46,10 @@ from resume_tailor.apply.funnel import (
 )
 from resume_tailor.apply.funnel.daily_row_run import PrepareInterrupted
 from resume_tailor.infra import atomic, logs
-from resume_tailor.web import template_ops
+from resume_tailor.web import jobs, template_ops
 from resume_tailor.web.schemas import ApplyOperationRequest, ApplySettings, JobSettings
+
+_log = logging.getLogger(__name__)
 
 OperationState = Literal[
     "queued",
@@ -166,6 +169,10 @@ class ApplyOperation(BaseModel):
     held_ids: list[str] = Field(default_factory=list)
     #: Stuck fills waiting to come back (`come_back`).
     waiting: list[come_back.WaitingItem] = Field(default_factory=list)
+    #: Prepare: the request's ``force_prepare``, and how many restarts of the app this
+    #: work was already picked up after (`resume_interrupted`).
+    force_prepare: bool = False
+    restarts: int = 0
 
 
 #: `FillResult.handoff_reason` of a fill whose required answers waited on the model.
@@ -497,6 +504,57 @@ def list_recent() -> list[ApplyOperation]:
     return sorted(values, key=lambda item: item.updated_at, reverse=True)
 
 
+#: A Prepare cut short by this many restarts is left for the applicant to start.
+_MAX_RESTARTS = 2
+
+
+def resume_interrupted() -> list[ApplyOperation]:
+    """At startup, carry on each Prepare the last process was running, for the postings
+    it had not finished.
+
+    Only Prepare: a Fill acts on a live page and may be about to submit, so it always
+    waits for the applicant, as does a Prepare they paused or cancelled. A posting whose
+    tailor job came back by itself (`JobQueue.restore`) is left to that job.
+    """
+    with _LOCK:
+        cut_short = [
+            operation
+            for operation in _load().values()
+            if not _ACTIVE
+            and operation.action == "prepare"
+            and operation.state in {"queued", "running"}
+            and not any(e.get("stage") == "cancel_requested" for e in operation.events)
+        ]
+    list_recent()  # marks them interrupted
+    resumed: list[ApplyOperation] = []
+    for operation in sorted(cut_short, key=lambda item: item.started_at):
+        left = [i for i in operation.held_ids if not _tailoring_again(i)]
+        if not left or operation.restarts >= _MAX_RESTARTS:
+            continue
+        saved = JobSettings.model_validate(workspace.load_settings()["defaults"]).apply
+        try:
+            resumed.append(start(
+                ApplyOperationRequest(
+                    action="prepare",
+                    application_ids=left,
+                    force_prepare=operation.force_prepare,
+                    model_provider=saved.model_provider,
+                    model_name=saved.model_name,
+                    model_selection=saved.model_selection,
+                ),
+                restarts=operation.restarts + 1,
+            ))
+        except (RuntimeError, ValueError):  # e.g. every posting left was archived
+            _log.warning("could not carry on Prepare %s", operation.operation_id, exc_info=True)
+    return resumed
+
+
+def _tailoring_again(application_id: str) -> bool:
+    app = store.get(application_id)
+    job = jobs.get_queue().get(app.job_id) if app is not None and app.job_id else None
+    return job is not None and job.status in ("queued", "running")
+
+
 def _stranded_fills() -> list[store_models.Application]:
     """Rows still "filling" with no worker on them: none of this process's fills (the
     nightly run's included) holds them."""
@@ -571,15 +629,15 @@ def _effective_model(request: ApplyOperationRequest) -> str:
     return model_label(JobSettings.model_validate(workspace.load_settings()["defaults"]))
 
 
-def start(request: ApplyOperationRequest) -> ApplyOperation:
+def start(request: ApplyOperationRequest, *, restarts: int = 0) -> ApplyOperation:
     """Start an operation. Holds `template_ops.LOCK` (as `activate_workspace` does) from
     its first workspace read until it is registered active, so a profile switch
     cannot land in between."""
     with template_ops.LOCK:
-        return _start_locked(request)
+        return _start_locked(request, restarts)
 
 
-def _start_locked(request: ApplyOperationRequest) -> ApplyOperation:
+def _start_locked(request: ApplyOperationRequest, restarts: int) -> ApplyOperation:
     if request.action != "find" and not request.application_ids:
         raise ValueError(f"{request.action} requires at least one selected application")
     settings_snapshot = _captured_settings(request)
@@ -647,6 +705,8 @@ def _start_locked(request: ApplyOperationRequest) -> ApplyOperation:
             limit=request.limit,
             max_age_days=request.max_age_days,
             held_ids=list(selected),
+            force_prepare=request.force_prepare,
+            restarts=restarts,
         )
         _register(operation)
     _persist(operation)
@@ -1038,6 +1098,7 @@ def _release(operation: ApplyOperation, application_id: str) -> None:
     with _LOCK:
         if application_id in operation.held_ids:
             operation.held_ids.remove(application_id)
+            _persist(operation)  # a restart carries on with exactly what is still held
 
 
 def _already_settled(

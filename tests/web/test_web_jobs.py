@@ -812,11 +812,8 @@ def test_cancel_removes_a_queued_job_before_the_worker_ever_executes_it(monkeypa
         time.sleep(0.02)
     assert q.get(j1.job_id).status == "succeeded"
 
-    # Give the worker a beat to dequeue j2's id off `_pending` and confirm it is
-    # skipped rather than executed now that it's already terminal.
-    deadline = time.time() + 2
-    while time.time() < deadline and not q._pending.empty():
-        time.sleep(0.02)
+    # Give the worker a beat: with the slot free, it must still not start the cancelled one.
+    time.sleep(0.2)
     assert j2.job_id not in executed
     assert q.get(j2.job_id).status == "cancelled"
 

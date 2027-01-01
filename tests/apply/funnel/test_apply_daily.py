@@ -210,7 +210,7 @@ def stub_pipeline(monkeypatch, apply_paths):
 
     queue = JobQueue()
 
-    def _submit(jd_text, settings, metadata=None):
+    def _submit(jd_text, settings, metadata=None, priority="user"):
         job = Job(
             job_id="tailor-job-1",
             jd_text=jd_text,
@@ -252,6 +252,37 @@ def test_run_daily_progresses_new_posting(stub_pipeline, apply_paths):
     assert app is not None
     assert app.status == "ready"
     assert app.job_id == "tailor-job-1"
+
+
+def test_a_second_try_counts_what_the_first_one_added(stub_pipeline, apply_paths):
+    """A restart cut the nightly run short: both tries together keep the daily limit."""
+    settings = ApplySettings(enabled=True, max_new_per_day=1)
+    store.upsert(store_models.Application(
+        source="simplify", source_job_id="first-try", company="Other", role="Intern",
+        discovered_at="2026-09-25T09:30:00+00:00",
+    ))
+    summary = daily.run_daily(settings=settings, first_try_at="2026-09-25T09:00:00+00:00")
+    assert (summary.new_rows, summary.processed) == (1, 0)
+    # What was there before the first try does not count.
+    summary = daily.run_daily(settings=settings, first_try_at="2026-09-25T10:00:00+00:00")
+    assert summary.processed == 1
+
+
+def test_only_the_nightly_run_gives_way_to_other_jobs(stub_pipeline, apply_paths, monkeypatch):
+    queue = daily_row_run.get_queue()
+    submit, priorities = queue.submit, []
+
+    def record(*args, priority="user", **kwargs):
+        priorities.append(priority)
+        return submit(*args, priority=priority, **kwargs)
+
+    monkeypatch.setattr(queue, "submit", record)
+    settings = ApplySettings(enabled=True, max_new_per_day=5)
+    daily.run_daily(settings=settings)
+    daily.prepare_application(
+        "aaa11111-1111-1111-1111-111111111111", settings=settings, force_prepare=True,
+    )
+    assert priorities == ["background", "user"]
 
 
 def test_daily_rows_overlap_and_match_serial_counts(stub_pipeline, apply_paths, monkeypatch):
@@ -849,7 +880,7 @@ def test_daily_status_reflects_progress(apply_paths, monkeypatch):
     )
     _queue = JobQueue()
 
-    def _submit(jd_text, run_settings, metadata=None):
+    def _submit(jd_text, run_settings, metadata=None, priority="user"):
         job = Job(
             job_id="tailor-job-1",
             jd_text=jd_text,
@@ -1256,19 +1287,17 @@ def test_tailor_retry_returns_before_the_job_finishes(apply_paths, monkeypatch):
     store.upsert(_retry_app("tailor_failed", jd_text_path=str(jd_path)))
 
     class _Queue:
-        def submit(self, jd_text, settings, metadata=None):
+        def submit(self, jd_text, settings, metadata=None, priority="user"):
             return Job(job_id="retry-job", jd_text=jd_text, settings=settings), 0
 
     release = threading.Event()
 
-    class _Finished:
-        status = "succeeded"
-        error = None
+    finished = Job(job_id="retry-job", jd_text="", settings=JobSettings(), status="succeeded")
 
     def fake_wait(job_id, *, timeout_sec=3600.0, poll_sec=0.5):
         assert job_id == "retry-job"
         release.wait(timeout=5)
-        return _Finished()
+        return finished
 
     for mod in (daily, daily_row_run, daily_retry):  # every get_queue lookup
         monkeypatch.setattr(mod, "get_queue", lambda: _Queue())

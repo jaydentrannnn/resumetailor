@@ -419,6 +419,8 @@ Per-workspace state:
   version history (`resume_versions`). A pre-SQLite `applications.json` is imported once
   and renamed `applications.json.migrated` (original also copied to `backup-pre-sqlite-*/`)
 - `data/workspaces/<id>/applicant_profile.json` — form answers (work auth, address, EEO)
+- `data/workspaces/<id>/tailor_queue/` — one file per unfinished tailoring job, so a restart
+  carries on with it (`web/job_store.py`); never exported
 - `output/workspaces/<id>/applications/` — JD text, fill screenshots, nightly logs,
   `url_resolve_cache.json`, `readme_cache/`
 

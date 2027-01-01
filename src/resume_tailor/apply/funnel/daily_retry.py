@@ -47,13 +47,7 @@ def _finish_tailor_retry(source_job_id: str, job_id: str) -> None:
     # The row may have moved on (manual status change, a newer run) while this waited.
     if app is None or app.job_id != job_id or app.status != "tailoring":
         return
-    if finished is None or finished.status != "succeeded":
-        err = finished.error if finished else "tailor retry timed out"
-        store.set_status(app, "tailor_failed", note=err or "tailor failed")
-        app.error = err
-    else:
-        store.set_status(app, "ready", note=f"tailored as {job_id}")
-    store.upsert(app)
+    daily_rows.finish_tailoring(app, finished)
 
 def retry_application(source_job_id: str) -> store_models.Application:
     """Re-run the failed step for one application (fetch JD, re-check the eligibility

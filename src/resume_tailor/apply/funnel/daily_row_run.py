@@ -538,6 +538,9 @@ class _RowRun:
                 jd_text,
                 run_settings,
                 metadata=metadata,
+                # Nobody watches the nightly run (the one caller that leaves known rows
+                # alone), so its jobs wait behind any a person starts.
+                priority="user" if self.include_known else "background",
             )
 
         app.job_id = job.job_id
@@ -549,23 +552,10 @@ class _RowRun:
             on_progress=lambda message: self.log(f"[tailoring] {app.company}: {message}"),
             should_stop=self.should_stop,
         )
-        if finished is None or finished.status != "succeeded":
-            err = finished.error if finished else "timed out waiting for tailor job"
-            store.set_status(app, "tailor_failed", note=err or finished.status)
-            app.error = err
-            store.upsert(app)
-            self._count("tailor_failed")
-            daily_progress._row_error(self.summary, f"{app.company}: tailor {err}", app)
-            self._log(f"[tailor_failed] {app.company}: {err}")
-        else:
-            report = finished.report
-            if report is not None:
-                daily_rows.adopt_run_coverage(
-                    app,
-                    (report.coverage_matched, report.coverage_total,
-                     report.page_coverage_matched),
-                )
-            store.set_status(app, "ready", note=f"tailored as {job.job_id}")
-            store.upsert(app)
+        if daily_rows.finish_tailoring(app, finished):
             self._count("tailored", "ready")
             self._log(f"[ready] {app.company} job={job.job_id}")
+        else:
+            self._count("tailor_failed")
+            daily_progress._row_error(self.summary, f"{app.company}: tailor {app.error}", app)
+            self._log(f"[tailor_failed] {app.company}: {app.error}")

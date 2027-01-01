@@ -26,6 +26,12 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   `skill_refresh` (background `tag_infer`, under the saving profile + Tailor routing); a
   reader of the inferred cache must pin that routing too (`skill_refresh.pinned_tailor`).
 - Client-side SPA routes rely on `_SPAStaticFiles`' 404 fallback (excludes `/api/*`).
+- **A run ID from a request becomes a path only through `runs.run_dir`** (`pipeline/runs.py`),
+  which refuses anything but one plain folder name. Never build `OUTPUT_DIR / "jobs" / job_id`
+  in a route.
+- **Startup carries on unfinished work** (`app._restore_tailoring`, `app._resume_prepare`):
+  tailoring jobs, then Prepare. Fill, submit and corrections never restart by themselves.
+  Only the process holding `infra/server_lock.py` does this.
 - `security.py` gates every request (Host check, cross-site writes, optional token); the
   extension lane (`/api/extension/*`) authenticates with `X-RT-Extension` instead.
 
@@ -34,6 +40,9 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
 - `app.py` — FastAPI app, router inclusion order, static serving.
 - `jobs.py` — the bounded job queue (`JobQueue`, `get_queue`); the tailoring run is
   `job_tailor_run.py`, with `job_types`, `job_routing`, `job_outputs`, `job_followups`.
+  `job_store.py` keeps each unfinished job as a file (`<DATA_DIR>/tailor_queue/`), and
+  `JobQueue.restore` carries on with them at startup; a job passes `priority="background"`
+  when nobody is waiting for it (the nightly run).
 - `template_ops.py` — the Template tab's shared `LOCK`, limits and errors; the ops live in
   `template_info`, `template_library_store`, `template_library`, `template_preview`,
   `template_uploads`, `template_install`, `template_defaults`; `template_migration` (startup

@@ -239,6 +239,19 @@ def _isolated_model_queue(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_job_files(tmp_path, monkeypatch):
+    """Queued tailoring jobs are saved under `config.DATA_DIR`, and startup runs what it
+    finds there: never the developer's own, and never left behind in the checkout."""
+    from resume_tailor.infra import server_lock
+    from resume_tailor.web import job_store
+
+    monkeypatch.setattr(server_lock, "claim", lambda: True)  # no lock file in `data/`
+    monkeypatch.setattr(
+        job_store, "folder", lambda workspace_id: tmp_path / "tailor_queue" / (workspace_id or "_")
+    )
+
+
+@pytest.fixture(autouse=True)
 def _isolated_pay_data(tmp_path, monkeypatch):
     """Imported pay data is app-wide (`DATA_ROOT/pay_data`); keep it per test."""
     from resume_tailor.research import pay_import
