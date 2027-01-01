@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from resume_tailor import config
 from resume_tailor.apply.discovery import fetch_jd, identity
 from resume_tailor.apply.funnel import daily_rows, operations, preparation, store, store_models
+from resume_tailor.pipeline import runs
 from resume_tailor.web import run_inputs
 from resume_tailor.web.routes.applications import _application_out
 from resume_tailor.web.schemas import ApplicationOut
@@ -51,7 +52,7 @@ def _finished_run(job_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Unknown run")
     if raw.get("status") != "succeeded":
         raise HTTPException(status_code=409, detail="Only a finished run can be sent to Apply")
-    stale = run_inputs.stale(config.OUTPUT_DIR / "jobs" / job_id)
+    stale = run_inputs.stale(runs.run_dir(job_id))
     if stale:
         raise HTTPException(
             status_code=409,
@@ -115,7 +116,7 @@ def send_to_apply(job_id: str, body: SendToApplyRequest) -> SendToApplyResponse:
             source="tailor", source_job_id=source_job_id, url=url, first_seen=now,
         )],
     )
-    jd_file = config.OUTPUT_DIR / "jobs" / job_id / "jd.txt"
+    jd_file = runs.run_dir(job_id) / "jd.txt"
     if jd_file.is_file():
         daily_rows.save_jd(app, jd_file.read_text(encoding="utf-8"), None)
     _link(app, job_id)

@@ -39,7 +39,7 @@ from resume_tailor.apply.funnel import scheduler as apply_scheduler
 from resume_tailor.apply.funnel import store as apply_store
 from resume_tailor.content import bullet_tags, data, dates
 from resume_tailor.content.data import MasterResume
-from resume_tailor.pipeline import jd
+from resume_tailor.pipeline import jd, runs
 from resume_tailor.web import job_routing, template_ops
 from resume_tailor.web.routes.run_lookup import _resolve_run
 from resume_tailor.web.schemas import (
@@ -358,8 +358,11 @@ def get_job_packet(job_id: str) -> JSONResponse:
     A saved packet built from an older applicant profile or master resume is rebuilt
     first, so what the page (or the MCP server) shows matches what a fill would use.
     """
-    path = config.OUTPUT_DIR / "jobs" / job_id / "packet.json"
-    if not path.is_file():
+    try:
+        path = runs.run_dir(job_id) / "packet.json"
+    except runs.UnknownRun:
+        path = None
+    if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail=f"No packet for job {job_id!r}.")
     content = json.loads(path.read_text(encoding="utf-8"))
     with suppress(Exception):  # a rebuild failure still serves the saved packet
@@ -398,7 +401,7 @@ def answer_job_question(job_id: str, body: AnswerRequest) -> AnswerResponse:
             detail=f"Job {job_id} is {resolved.status}, not ready for answers.",
         )
 
-    out_dir = config.OUTPUT_DIR / "jobs" / job_id
+    out_dir = runs.run_dir(job_id)
     bullets_path = out_dir / "bullets.json"
     if not bullets_path.is_file():
         raise HTTPException(status_code=404, detail="This job has no saved tailored bullets.")
@@ -814,9 +817,10 @@ def get_application(source_job_id: str) -> ApplicationDetailResponse:
 
     packet: dict[str, Any] | None = None
     if app.job_id:
-        packet_path = config.OUTPUT_DIR / "jobs" / app.job_id / "packet.json"
-        if packet_path.is_file():
-            packet = json.loads(packet_path.read_text(encoding="utf-8"))
+        with suppress(runs.UnknownRun):
+            packet_path = runs.run_dir(app.job_id) / "packet.json"
+            if packet_path.is_file():
+                packet = json.loads(packet_path.read_text(encoding="utf-8"))
 
     jd_text: str | None = None
     if app.jd_text_path and Path(app.jd_text_path).is_file():

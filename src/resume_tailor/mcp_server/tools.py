@@ -209,9 +209,9 @@ async def get_application_answers(client: BackendClient, job_id: str) -> dict[st
 def _artifact_disk_path(job_id: str, filename: str) -> str | None:
     """Host filesystem path when the MCP process shares a volume with the backend."""
     try:
-        from resume_tailor import config
+        from resume_tailor.pipeline import runs
 
-        candidate = config.OUTPUT_DIR / "jobs" / job_id / filename
+        candidate = runs.run_dir(job_id) / filename
         if candidate.exists():
             return str(candidate.resolve())
     except Exception:  # noqa: BLE001 - optional enrichment

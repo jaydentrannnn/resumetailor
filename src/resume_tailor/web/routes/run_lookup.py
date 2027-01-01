@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from resume_tailor import config
 from resume_tailor.content import data
 from resume_tailor.document import convert
-from resume_tailor.pipeline import coverage, report, resume_quality
+from resume_tailor.pipeline import coverage, report, resume_quality, runs
 from resume_tailor.pipeline.events import ProgressEvent
 from resume_tailor.web import job_outputs
 from resume_tailor.web.job_types import Job
@@ -109,7 +109,10 @@ class _ResolvedRun:
 
 def _load_run_json(job_id: str) -> dict[str, Any] | None:
     """Parse `output/.../jobs/<id>/run.json` if it exists, else None."""
-    path = config.OUTPUT_DIR / "jobs" / job_id / "run.json"
+    try:
+        path = runs.run_dir(job_id) / "run.json"
+    except runs.UnknownRun:
+        return None
     if not path.exists():
         return None
     try:
@@ -125,7 +128,7 @@ def _resolve_run(job_id: str) -> _ResolvedRun | None:
     """
     live = get_queue().get(job_id)
     if live is not None:
-        out_dir = live.out_dir or (config.OUTPUT_DIR / "jobs" / job_id)
+        out_dir = live.out_dir or runs.run_dir(job_id)
         return _ResolvedRun(
             job_id=live.job_id,
             status=live.status,
@@ -144,7 +147,7 @@ def _resolve_run(job_id: str) -> _ResolvedRun | None:
     raw = _load_run_json(job_id)
     if raw is None:
         return None
-    out_dir = config.OUTPUT_DIR / "jobs" / job_id
+    out_dir = runs.run_dir(job_id)
     report_out: RunReportOut | None = None
     if raw.get("report"):
         with suppress(ValidationError):
@@ -291,9 +294,7 @@ def hide_run(job_id: str) -> bool:
     if raw is None:
         return False
     raw["hidden"] = True
-    atomic.write_text(
-        config.OUTPUT_DIR / "jobs" / job_id / "run.json", json.dumps(raw, indent=2) + "\n"
-    )
+    atomic.write_text(runs.run_dir(job_id) / "run.json", json.dumps(raw, indent=2) + "\n")
     return True
 
 

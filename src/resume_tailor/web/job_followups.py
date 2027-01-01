@@ -18,6 +18,7 @@ from resume_tailor.pipeline import (
     jd,
     propose,
     relevance,
+    runs,
     tag_infer,
 )
 from resume_tailor.pipeline.events import ProgressCallback, ProgressEvent
@@ -112,7 +113,7 @@ def regenerate_cover_letter(
     cover_angles: CoverAnglesIn | None = None,
 ) -> CoverLetterOut:
     """Re-draft and re-render a job's cover letter, overwriting artifacts in place."""
-    out_dir = config.OUTPUT_DIR / "jobs" / job_id
+    out_dir = runs.run_dir(job_id)
     bullets_path = out_dir / "bullets.json"
     backends_path = out_dir / "backends.json"
     if not bullets_path.exists():
@@ -181,7 +182,7 @@ def refresh_packet(job_id: str) -> None:
     from the packet, so without this it would paste the previous version. A job with no
     packet yet (never prepared for Apply) is left alone.
     """
-    if (config.OUTPUT_DIR / "jobs" / job_id / "packet.json").is_file():
+    if (runs.run_dir(job_id) / "packet.json").is_file():
         from resume_tailor.apply.funnel import packet as apply_packet
 
         apply_packet.write_packet(job_id)
@@ -196,7 +197,7 @@ def generate_expansion(job_id: str, *, force: bool = False) -> ExpansionOut:
     scores (usually a cache hit). One expand call; nothing else is re-run. ``force``
     skips the expansion cache, so Regenerate drafts new text instead of replaying it.
     """
-    out_dir = config.OUTPUT_DIR / "jobs" / job_id
+    out_dir = runs.run_dir(job_id)
     names = ("requirements.json", "bullets.json", "backends.json")
     paths = {name: out_dir / name for name in names}
     for name, path in paths.items():
@@ -253,7 +254,7 @@ def verify_claim(job_id: str | None, text: str) -> coverletter.ClaimCheck:
         bullets = {bullet.id: bullet.text for bullet in resume.all_bullets()}
         return coverletter.check_claims(resume, bullets, "", text)
 
-    out_dir = config.OUTPUT_DIR / "jobs" / job_id
+    out_dir = runs.run_dir(job_id)
     resume = run_inputs.load_snapshot(out_dir) or data.load()
     bullets_path = out_dir / "bullets.json"
     if not bullets_path.exists():

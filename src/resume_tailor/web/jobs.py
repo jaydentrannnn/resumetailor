@@ -19,6 +19,7 @@ import uuid
 from resume_tailor import config
 from resume_tailor.content import data, industries
 from resume_tailor.infra import housekeeping, logs, model_queue
+from resume_tailor.pipeline import runs
 from resume_tailor.pipeline.events import ProgressEvent
 from resume_tailor.web.schemas import (
     JobSettings,
@@ -172,7 +173,10 @@ class JobQueue:
             if job is not None and job.workspace_id is not None
             else config.OUTPUT_DIR
         )
-        out_dir = output_dir / "jobs" / job_id
+        try:
+            out_dir = runs.run_dir(job_id, output_dir)
+        except runs.UnknownRun:
+            return "not found"
         if not out_dir.exists():
             return "not found"
         try:
