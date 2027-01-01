@@ -111,7 +111,9 @@ export function HomeServerSection() {
             </a>
           </SettingRow>
           {server.server_profile && (
-            <SettingRow label="Server profile">{server.server_profile}</SettingRow>
+            <SettingRow label="Server profile">
+              <span className="text-sm">{server.server_profile}</span>
+            </SettingRow>
           )}
           <SettingRow
             label="Last sync"
@@ -123,7 +125,8 @@ export function HomeServerSection() {
                 </span>
                 <div>
                   {server.applications} linked · {server.waiting} ready to download ·{" "}
-                  {server.pending_changes} changes to send
+                  {server.pending_changes} {server.pending_changes === 1 ? "change" : "changes"} to
+                  send
                 </div>
               </>
             }

@@ -408,6 +408,7 @@ export function applicationColumns({
             row.link?.requested_at &&
             row.status !== "ready" &&
             row.status !== "filling" &&
+            !REVIEW_STATUSES.has(row.status) &&
             !TERMINAL_STATUSES.has(row.status) ? (
               <div className="min-w-0">
                 <span className="text-xs font-medium">On your home server</span>
