@@ -11,6 +11,7 @@ export type AppEvent =
   | "rt:template-changed"
   /** Application data refreshed: the Getting started guide's progress may have changed. */
   | "rt:applications-changed"
+  | "rt:home-server-changed"
   | "rt:resume-saved";
 
 export function emitAppEvent(name: AppEvent): void {

@@ -97,7 +97,8 @@ export function useDetailCommands(
       );
       return;
     }
-    await startApplyOperation(operationRequest(settings.apply, "prepare", [id]));
+    const operation = await startApplyOperation(operationRequest(settings.apply, "prepare", [id]));
+    if (operation.stage === "home_server") toast.info(operation.message);
   }
 
   function runNext() {

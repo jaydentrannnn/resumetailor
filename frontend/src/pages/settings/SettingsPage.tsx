@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { CommandBar, Page, Tabs, TileLayout } from "../../components/ui";
 import { WIDE, useMediaQuery } from "../../lib/useMediaQuery";
 import { useUiMode } from "../../lib/uiMode";
+import { HomeServerSection } from "./HomeServerSection";
 import { AboutSection } from "./AboutSection";
 import { AgentsSection } from "./AgentsSection";
 import { AiSection } from "./AiSection";
@@ -15,6 +16,7 @@ const TABS = [
   { id: "ai", label: "AI model" },
   { id: "appearance", label: "Appearance" },
   { id: "data", label: "Data & backups" },
+  { id: "home-server", label: "Home server" },
   { id: "browser", label: "Browser extension" },
   { id: "email", label: "Email" },
   { id: "agents", label: "AI agents" },
@@ -45,13 +47,14 @@ export function SettingsPage() {
   const [params, setParams] = useSearchParams();
   const server = useServer();
   const requested = tabFor(params.get("tab"));
-  const tab = server && requested === "browser" ? "ai" : requested;
+  const hidden = (id: TabId) => server && (id === "home-server" || id === "browser");
+  const tab = hidden(requested) ? "ai" : requested;
   // Simple view: the browser extension and AI agents tabs only when opened by link
   // (`?tab=browser`, `?tab=agents`).
   const { simple } = useUiMode();
   const linkOnly = new Set<string>(["browser", "agents"]);
   const tabs = TABS.filter(
-    (t) => !(server && t.id === "browser") && (!simple || !linkOnly.has(t.id) || tab === t.id),
+    (t) => !hidden(t.id) && (!simple || !linkOnly.has(t.id) || tab === t.id),
   );
   return (
     <Page width="wide" className="lg:-mb-12 lg:-mt-5">
@@ -71,6 +74,7 @@ export function SettingsPage() {
             {tab === "ai" && <AiSection />}
             {tab === "appearance" && <AppearanceSection />}
             {tab === "data" && <DataSection />}
+            {tab === "home-server" && <HomeServerSection />}
             {tab === "browser" && <BrowserSection />}
             {tab === "email" && <EmailSection />}
             {tab === "agents" && <AgentsSection />}

@@ -263,16 +263,19 @@ export function RunProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(
-    () =>
-      // A template switch changes the page-fit numbers `/api/config` reports.
-      onAppEvent("rt:template-changed", () => {
-        fetchConfig()
-          .then(setConfig)
-          .catch(() => undefined); // keep the old numbers; the next visit reloads them
-      }),
-    [],
-  );
+  useEffect(() => {
+    function refreshConfig() {
+      fetchConfig()
+        .then(setConfig)
+        .catch(() => undefined);
+    }
+    const template = onAppEvent("rt:template-changed", refreshConfig);
+    const server = onAppEvent("rt:home-server-changed", refreshConfig);
+    return () => {
+      template();
+      server();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

@@ -21,6 +21,7 @@ import {
 import {
   EXCLUSIVE_NOTE,
   REVIEW_STATUSES,
+  TERMINAL_STATUSES,
   canRetailor,
   heldNote,
   readyBlockLabel,
@@ -402,22 +403,38 @@ export function applicationColumns({
           heading: "Status",
           sortable: true,
           className: "w-[10rem]",
-          cell: (row) => (
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0">{statusChip(row, archived, !archived)}</span>
-              {row.screen_label && (
+          cell: (row) =>
+            !archived &&
+            row.link?.requested_at &&
+            row.status !== "ready" &&
+            row.status !== "filling" &&
+            !TERMINAL_STATUSES.has(row.status) ? (
+              <div className="min-w-0">
+                <span className="text-xs font-medium">On your home server</span>
                 <TruncatedText
-                  className="flex-1 text-xs text-ink-muted md:min-h-0!"
+                  className={row.link.problem ? "text-xs text-danger" : "text-xs text-ink-muted"}
                   text={
-                    row.screen?.reasons.length
-                      ? `${row.screen_label}: ${row.screen.reasons.join("; ")}`
-                      : row.screen_label
+                    row.link.problem || applicationStatusLabel(row.link.other_status) || "Waiting"
                   }
-                  label="Screening details"
+                  label="Home server status"
                 />
-              )}
-            </div>
-          ),
+              </div>
+            ) : (
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0">{statusChip(row, archived, !archived)}</span>
+                {row.screen_label && (
+                  <TruncatedText
+                    className="flex-1 text-xs text-ink-muted md:min-h-0!"
+                    text={
+                      row.screen?.reasons.length
+                        ? `${row.screen_label}: ${row.screen.reasons.join("; ")}`
+                        : row.screen_label
+                    }
+                    label="Screening details"
+                  />
+                )}
+              </div>
+            ),
         };
   const date: TableColumn<ApplicationRow> = {
     id: dateColumn,

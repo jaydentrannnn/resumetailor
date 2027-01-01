@@ -225,6 +225,7 @@ export function pendingControl(op: ApplyOperation): { pausing: boolean; cancelli
 
 /** "Tailoring 3 of 12 · Acme" for the operation banner. */
 export function operationHeadline(op: ApplyOperation): string {
+  if (op.stage === "home_server") return op.message;
   const verb = ACTION_VERB[op.action] ?? op.action;
   const waiting = op.waiting?.length ?? 0;
   if (op.state === "running" && waiting > 0 && !op.in_flight?.length)

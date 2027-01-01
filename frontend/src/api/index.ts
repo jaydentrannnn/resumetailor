@@ -6,6 +6,7 @@
 export { conditionalGet } from "./core";
 export * from "./jobs";
 export * from "./settings";
+export * from "./homeServer";
 export * from "./resume";
 export * from "./templates";
 export * from "./libraries";
