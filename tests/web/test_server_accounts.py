@@ -69,6 +69,13 @@ def test_each_request_sees_only_its_own_person(web, on_server, bob):
     assert web.get("/api/appearance", headers=his).json()["scale"] != 1.25
 
 
+def test_nothing_on_the_way_may_keep_a_copy(web, on_server):
+    """Everyone uses the same addresses, e.g. behind Cloudflare."""
+    for path in ("/api/applications", "/api/master-resume", "/api/jobs", "/api/data/export.zip"):
+        rule = web.get(path, headers=on_server.headers).headers["cache-control"]
+        assert "private" in rule or "no-store" in rule, path
+
+
 def test_the_desktop_still_uses_its_own_token(monkeypatch):
     monkeypatch.setenv("RESUME_TAILOR_TOKEN", "local")
     web = TestClient(web_app.app)

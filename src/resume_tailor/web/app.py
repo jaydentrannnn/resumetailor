@@ -318,7 +318,8 @@ class _NoStoreApiMiddleware:
     The SPA refetches state after every change (template switch, settings save). A
     browser or webview that heuristically cached a GET would show the old state until a
     hard refresh. Routes that set their own header (the ETag'd application list, the
-    thumbnails, SSE) keep it.
+    thumbnails, SSE) keep it. On a server they are marked ``private`` too: everyone uses
+    the same addresses, so nothing between the server and a browser may keep a copy.
     """
 
     def __init__(self, app: Any) -> None:
@@ -336,9 +337,13 @@ class _NoStoreApiMiddleware:
         async def _send(message: Any) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers") or [])
-                if not any(name.lower() == b"cache-control" for name, _ in headers):
+                own = next((v for name, v in headers if name.lower() == b"cache-control"), b"")
+                if not own:
                     headers.append((b"cache-control", b"no-store"))
-                    message = {**message, "headers": headers}
+                elif config.is_server() and b"private" not in own and b"no-store" not in own:
+                    headers = [item for item in headers if item[0].lower() != b"cache-control"]
+                    headers.append((b"cache-control", b"private, " + own))
+                message = {**message, "headers": headers}
             await send(message)
 
         await self.app(scope, receive, _send)
