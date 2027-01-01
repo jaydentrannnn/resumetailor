@@ -298,13 +298,20 @@ def _copy_workspace_files(source: dict[str, Path], dest: dict[str, Path]) -> Non
         shutil.copytree(source["CALIBRATION_DIR"], dest["CALIBRATION_DIR"], dirs_exist_ok=True)
 
 
+def _clean_label(label: str) -> str:
+    try:
+        return normalize_label(label, max_len=_LABEL_MAX, what="Profile name")
+    except ValueError as exc:
+        raise WorkspaceError(str(exc)) from exc
+
+
 def create(label: str, *, copy_from: str | None = None) -> WorkspaceEntry:
     """Register a new, empty workspace, or a duplicate of `copy_from`.
 
     Caller is responsible for the `JobQueue.busy()` / `template_ops.LOCK` guard when
     `copy_from` is set — this reads another workspace's live template files.
     """
-    cleaned = normalize_label(label, max_len=_LABEL_MAX, what="Profile name")
+    cleaned = _clean_label(label)
     with _LOCK:
         index = read_index()
         entries = index.get("entries", [])
@@ -341,7 +348,7 @@ def create(label: str, *, copy_from: str | None = None) -> WorkspaceEntry:
 
 def rename(workspace_id: str, label: str) -> WorkspaceEntry:
     """Change a workspace's display label. Never moves its directory."""
-    cleaned = normalize_label(label, max_len=_LABEL_MAX, what="Profile name")
+    cleaned = _clean_label(label)
     with _LOCK:
         index = read_index()
         entry = _find_entry(index, workspace_id)

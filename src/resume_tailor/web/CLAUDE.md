@@ -42,7 +42,9 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
 - **One job queue serves everyone on a server.** A `Job` carries its `person`; every lookup in
   `jobs.py` answers for the current one only.
 - **A route never trusts an id or a path to be the caller's**: look it up in the current
-  person's store, and open a path read from saved data only if `config.own_path` allows it.
+  person's store, and open a path read from saved data only if `config.own_path` allows it
+  (a model field that holds one is a `per_person.StoredPath`). A new route needs a case in
+  `tests/accounts/person_cases.py`, or `test_every_route_as_the_wrong_person` fails.
 - **The MCP server picks one of two apps per request** (`mcp_server/client.py`):
   `RESUME_TAILOR_API`, else the linked home server, else the app on this computer.
   `_LAPTOP_ROUTES` is the one list of routes that stay on the laptop when linked; a new

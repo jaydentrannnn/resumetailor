@@ -181,11 +181,6 @@ def exercise(server, requests):
         "desktop/autostart",
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="security.py returns the server-only 404 before Cache-Control middleware",
-)
 def test_server_gate_cache_control(on_server, path):
     private(TestClient(web_app.app).get("/api/" + path, headers=on_server.headers))
 
@@ -258,25 +253,20 @@ def test_path_parameters_as_the_wrong_person(server, cases):
 
 
 @pytest.mark.parametrize("method", ["POST", "PATCH"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="workspace.create/rename let overlong label ValueError escape as 500",
-)
 def test_absolute_profile_label(isolated_server, method):
     _, _, headers, _ = isolated_server
     other = workspace.create("Research")
     path = "/api/workspaces"
-    body = {"label": str(config.MASTER_RESUME_PATH.absolute())}
+    body = {"label": str(config.MASTER_RESUME_PATH.absolute()).ljust(90, "x")}
     if method == "POST":
         body["copy_from"] = other.id
     else:
         path += "/" + other.id
     before = snapshot()
-    try:
-        check_response(TestClient(web_app.app).request(method, path, headers=headers, json=body))
-    finally:
-        assert snapshot() == before
+    answer = TestClient(web_app.app).request(method, path, headers=headers, json=body)
+    check_response(answer)
+    assert answer.status_code == 400 and "too long" in answer.text
+    assert snapshot() == before
 
 
 def test_file_fields_as_the_wrong_person(server, cases):

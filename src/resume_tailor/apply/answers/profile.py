@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from resume_tailor import config
 from resume_tailor.infra import atomic, secret_store
+from resume_tailor.infra.per_person import StoredPath
 
 _log = logging.getLogger(__name__)
 
@@ -221,9 +222,9 @@ class ApplicantProfile(BaseModel):
     #: Overrides the resume's GPA on forms ("3.7/4.0"). Blank = resume.
     gpa_display: str = ""
     #: Uploaded transcript (PDF) in the workspace's files folder, for transcript uploads.
-    transcript_path: str = ""
+    transcript_path: StoredPath = ""
     #: Uploaded portfolio / work sample (PDF), for "Portfolio" upload fields.
-    portfolio_path: str = ""
+    portfolio_path: StoredPath = ""
     security_clearance: SecurityClearance = ""
     drivers_license: bool | None = None
     hours_per_week_available: int | None = Field(default=None, ge=0, le=80)

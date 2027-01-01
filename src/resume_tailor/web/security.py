@@ -209,7 +209,12 @@ async def _sign_in(
     await send({
         "type": "http.response.start",
         "status": 303,
-        "headers": [(b"location", location), (b"set-cookie", cookie), (b"content-length", b"0")],
+        "headers": [
+            (b"location", location),
+            (b"set-cookie", cookie),
+            (b"cache-control", b"no-store"),
+            (b"content-length", b"0"),
+        ],
     })
     await send({"type": "http.response.body", "body": b""})
 
@@ -222,6 +227,7 @@ async def _send_json(send, status: int, body: dict[str, Any], headers=()) -> Non
         "headers": [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(payload)).encode()),
+            (b"cache-control", b"no-store"),
             *headers,
         ],
     })

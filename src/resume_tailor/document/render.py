@@ -698,13 +698,17 @@ def render(
     return out
 
 
+class TagNotAllowed(ValueError):
+    """A template has a tag that tries to reach past the resume's own content."""
+
+
 def _fill(tpl: DocxTemplate, context: dict[str, Any]) -> None:
     """Fill the template's tags. A .docx may come from anyone, and a plain Jinja
     environment would let a tag in it reach Python itself and run anything."""
     try:
         tpl.render(context, jinja_env=SandboxedEnvironment(), autoescape=True)
     except SecurityError as exc:
-        raise ValueError(f"This template has a tag that is not allowed: {exc}") from exc
+        raise TagNotAllowed(f"This template has a tag that is not allowed: {exc}") from exc
 
 
 def build_letter_context(

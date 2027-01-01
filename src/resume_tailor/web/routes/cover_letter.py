@@ -6,7 +6,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from resume_tailor import config
-from resume_tailor.document import cover_settings
+from resume_tailor.document import cover_settings, render
 from resume_tailor.document.cover_settings import CoverSettings
 from resume_tailor.web import cover_letter_own, cover_preview, template_ops
 from resume_tailor.web.jobs import get_queue
@@ -45,6 +45,8 @@ def preview_cover_letter(body: CoverSettings) -> FileResponse:
         path = cover_preview.preview(body)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except render.TagNotAllowed as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})

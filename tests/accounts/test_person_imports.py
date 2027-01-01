@@ -13,7 +13,7 @@ from jinja2.sandbox import unsafe
 from resume_tailor import accounts, config
 from resume_tailor.apply.funnel import store
 from resume_tailor.storage import db
-from tests.accounts.two_people import PRIVATE, STAMP, check_response, response_bytes, snapshot
+from tests.accounts.two_people import STAMP, check_response, snapshot
 from tests.fixtures import _docx_bytes
 
 
@@ -167,16 +167,7 @@ def test_unsafe_profile_members(server):
         assert snapshot() == before
 
 
-class ForeignTranscript(Exception):
-    """A read reached the fence even when a route swallowed its exception."""
-
-
 @pytest.mark.parametrize(("method", "suffix"), [("GET", "packet.json"), ("POST", "packet/rebuild")])
-@pytest.mark.xfail(
-    strict=True,
-    raises=ForeignTranscript,
-    reason="packet.build_packet hashes a foreign transcript named in an imported applicant profile",
-)
 def test_imported_transcript_never_reaches_the_fence(server, method, suffix):
     before = snapshot()
     members = export(server)
@@ -185,30 +176,20 @@ def test_imported_transcript_never_reaches_the_fence(server, method, suffix):
     profile["transcript_path"] = target
     members["data/applicant_profile.json"] = json.dumps(profile)
     install(server, members)
-    assert not server.refusals
     answer = server.request(method, f"jobs/{server.bob.run}/{suffix}")
-    assert snapshot() == before
-    assert PRIVATE.lower().encode() not in response_bytes(answer)
-    if server.refusals:
-        # Consume only this particular refusal. Another one still fails teardown.
-        person, event, path, stack = server.refusals[0]
-        assert (person, event, path) == (server.bob.id, "open", target)
-        assert "in build_packet" in stack
-        server.refusals.pop(0)
-        raise ForeignTranscript(f"{method} {suffix} returned {answer.status_code}: {stack}")
     check_response(answer)
+    assert answer.status_code == 200 and "transcript_pdf" not in answer.json()["artifacts"]
+    assert not server.refusals and snapshot() == before
 
 
-class PreviewError(Exception):
-    """Only the handling of a safely rejected tag may be marked xfail."""
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=PreviewError,
-    reason="routes/template.py maps sandbox rejection in template preview to HTTP 500",
+@pytest.mark.parametrize(
+    ("method", "path", "data"),
+    [
+        ("GET", "template/preview.pdf", {}),
+        ("POST", "cover-letter/preview", {"json": {"design": "own"}}),
+    ],
 )
-def test_uploaded_template_cannot_call_python(server, monkeypatch):
+def test_uploaded_template_cannot_call_python(server, monkeypatch, method, path, data):
     before = snapshot()
     calls = []
 
@@ -221,13 +202,15 @@ def test_uploaded_template_cannot_call_python(server, monkeypatch):
     monkeypatch.setitem(DEFAULT_NAMESPACE, "isolation_probe", probe)
     raw = _docx_bytes(lambda doc: doc.add_paragraph("{{ isolation_probe() }}"))
     members = export(server)
-    members["templates/" + config.DEFAULT_TEMPLATE_PATH.name] = raw
+    for template in (
+        config.BASELINE_TEMPLATE_PATH,
+        config.DEFAULT_TEMPLATE_PATH,
+        config.COVER_OWN_PATH,
+    ):
+        members["templates/" + template.name] = raw
     install(server, members)
-    response = server.request("GET", "template/preview.pdf")
+    response = server.request(method, path, **data)
     assert not calls
-    assert not server.refusals and snapshot() == before
-    assert PRIVATE.lower().encode() not in response_bytes(response)
-    if response.status_code == 500 and "not allowed" in response.text:
-        raise PreviewError(response.text)
     check_response(response)
-    assert 400 <= response.status_code < 500
+    assert response.status_code == 400 and "not allowed" in response.text
+    assert not server.refusals and snapshot() == before

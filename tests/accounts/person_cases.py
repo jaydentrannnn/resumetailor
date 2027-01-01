@@ -413,13 +413,6 @@ def file_cases(server, route, kwargs):
     for value in spellings(server):
         if "json" in kwargs:
             for field in FILE_FIELDS.get(route, ()):
-                if (
-                    route.startswith("workspaces")
-                    and field == "label"
-                    and value == str(server.ann.posting)
-                ):
-                    # Absolute labels are isolated strict xfails in test_absolute_profile_label.
-                    continue
                 replacement = [value] if field.endswith("_ids") else value
                 yield path, {"json": {**kwargs["json"], field: replacement}}
         if route == "link/postings":

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Literal, get_args
+from typing import Any, Literal, get_args
 
-from pydantic import AfterValidator, BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr
 
-from resume_tailor import config
 from resume_tailor.apply.funnel.screen import ScreenResult
+from resume_tailor.infra.per_person import StoredPath
 from resume_tailor.pipeline.posting_guard import GuardFindings
 
 ApplicationStatus = Literal[
@@ -176,11 +176,6 @@ class OutcomeEvent(BaseModel):
     note: str = ""
     replaces: str | None = None
     voided_at: str | None = None
-
-
-#: A file or folder a saved row names. Reading a row on a server empties one that is not
-#: this person's own (`config.own_path`): they can import rows that name any file.
-StoredPath = Annotated[str, AfterValidator(lambda path: path if config.own_path(path) else "")]
 
 
 class SubmissionAttempt(BaseModel):

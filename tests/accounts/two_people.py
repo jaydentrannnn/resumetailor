@@ -386,16 +386,7 @@ def private(response):
 def check_response(response):
     body = response_bytes(response)
     if response.request.method == "GET" and response.request.url.path.startswith("/api/"):
-        # These five gate-generated 404s have their own strict cache-control tests.
-        if (
-            response.status_code == 404
-            and response.content == b'{"detail": "Not available on a home server."}'
-        ):
-            assert response.request.url.path.startswith(
-                ("/api/extension", "/api/desktop/", "/api/vertex/auth/")
-            )
-        else:
-            private(response)
+        private(response)
     assert response.status_code != 401, response.request.url
     for marker in (PRIVATE, ACCENT):
         assert marker.lower().encode() not in body, response.request.url

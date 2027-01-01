@@ -8,7 +8,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
-from resume_tailor.document import default_templates
+from resume_tailor.document import default_templates, render
 from resume_tailor.document.template_profile import TemplateProfile
 from resume_tailor.web import (
     template_defaults,
@@ -55,6 +55,8 @@ def template_preview_pdf(revision: str | None = None) -> FileResponse:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except render.TagNotAllowed as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         # PDF conversion unavailable (no Word / LibreOffice).
         raise HTTPException(status_code=503, detail=str(exc)) from exc

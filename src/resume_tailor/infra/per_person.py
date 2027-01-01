@@ -11,9 +11,15 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterator, MutableMapping, MutableSet
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import AfterValidator
 
 from resume_tailor import config
+
+#: A file or folder named in saved data. Reading it on a server empties one that is not
+#: this person's own (`config.own_path`): they can import data that names any file.
+StoredPath = Annotated[str, AfterValidator(lambda path: path if config.own_path(path) else "")]
 
 
 class PerPerson[T]:
