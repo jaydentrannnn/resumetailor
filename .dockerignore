@@ -1,14 +1,22 @@
-# Ignore build context noise. data/ and templates/ are mounted at runtime, not baked in.
-.git
-.venv
-.pytest_cache
-__pycache__
-*.pyc
-*.egg-info
+# Only send files used by the build. Never send personal workspaces or secrets.
+*
+!docker/fonts/
+!frontend/
+!src/
+!scripts/
+!requirements.txt
+!requirements.lock
+!pyproject.toml
+!tailor.py
 frontend/node_modules
 frontend/dist
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+**/.env*
+**/.claude
+data
+templates
 output
-.claude
-*.md
-!requirements.txt
 .env
+.claude

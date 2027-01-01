@@ -23,6 +23,7 @@ FROM python:3.13-slim-bookworm
 # libreoffice-writer alone: it is the only component that opens .docx.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libreoffice-writer \
+        fonts-crosextra-carlito fonts-crosextra-caladea \
         fonts-liberation \
         fonts-dejavu-core \
         fontconfig \
@@ -33,7 +34,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # CHARS_PER_LINE becomes meaningless. Spectral was missing on the host and is installed
 # here for real; headings are short, so that does not affect wrapping.
 COPY docker/fonts/ /usr/local/share/fonts/resumetailor/
-RUN fc-cache -f > /dev/null
+RUN fc-cache -f > /dev/null \
+    && fc-match Calibri | grep -q Carlito \
+    && fc-match Cambria | grep -q Caladea
 
 WORKDIR /app
 
@@ -52,9 +55,13 @@ COPY tailor.py ./
 
 # data/ and templates/ are bind-mounted at runtime (gitignored, hold PII / the user's
 # own resume). Create the mount points so a misconfigured compose fails clearly.
-RUN mkdir -p /app/data /app/templates /app/output /app/output/cache /app/output/jobs
+RUN useradd --uid 1000 --no-create-home --no-log-init --shell /usr/sbin/nologin tailor \
+    && chmod -R go-w /app \
+    && install -d -o tailor -g tailor data templates output output/cache output/jobs
+USER 1000:1000
 
-ENV PYTHONUNBUFFERED=1 \
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
     PYTHONUTF8=1 \
     RESUME_TAILOR_PDF_BACKEND=soffice \
     RESUME_TAILOR_CACHE_DIR=/app/output/cache \
