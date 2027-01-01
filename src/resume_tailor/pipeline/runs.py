@@ -8,16 +8,13 @@ three required files rather than crashing on a partial write.
 from __future__ import annotations
 
 import json
+import ntpath
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from .. import config
 from .jd import JobRequirements
-
-
-#: Characters that make a run ID more than one plain folder name on Windows or Linux.
-_NOT_IN_RUN_ID = frozenset('/\\:*?"<>|\0')
 
 
 class UnknownRun(FileNotFoundError):
@@ -29,21 +26,20 @@ def run_dir(job_id: str, output_dir: Path | None = None) -> Path:
     """``<OUTPUT_DIR>/jobs/<job_id>``, or `UnknownRun` when the ID would leave it.
 
     Run IDs reach this from requests. ``..``, separators, drive letters, trailing dots or
-    spaces (Windows drops them) and links out of the folder are all refused. The run need
-    not exist, and IDs are not all hex: command-line runs are ``cli-<name>``.
+    spaces and names Windows reserves are all refused, on every system. The run need not
+    exist, and IDs are not all hex: command-line runs are ``cli-<name>``.
+
+    Only the name is checked, never the disk: on Windows ``Path.resolve`` gives a
+    different answer for a folder another thread is creating at that moment.
     """
     if (
         not job_id
-        or _NOT_IN_RUN_ID.intersection(job_id)
-        or job_id != job_id.strip()
-        or job_id.endswith(".")
+        or job_id != job_id.strip(". ")  # `isreserved` lets "." and ".." through
+        or ntpath.basename(job_id) != job_id
+        or ntpath.isreserved(job_id)
     ):
         raise UnknownRun(f"Unknown run {job_id!r}.")
-    root = (output_dir if output_dir is not None else config.OUTPUT_DIR) / "jobs"
-    path = root / job_id
-    if path.resolve().parent != root.resolve():
-        raise UnknownRun(f"Unknown run {job_id!r}.")
-    return path
+    return (output_dir if output_dir is not None else config.OUTPUT_DIR) / "jobs" / job_id
 
 
 @dataclass(frozen=True)
