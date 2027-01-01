@@ -46,6 +46,7 @@ from resume_tailor.apply.funnel import (
 )
 from resume_tailor.apply.funnel.daily_row_run import PrepareInterrupted
 from resume_tailor.infra import atomic, logs
+from resume_tailor.link import settings as link_settings
 from resume_tailor.web import jobs, template_ops
 from resume_tailor.web.schemas import ApplyOperationRequest, ApplySettings, JobSettings
 
@@ -638,13 +639,18 @@ def start(request: ApplyOperationRequest, *, restarts: int = 0) -> ApplyOperatio
     if config.is_server() and (request.action == "fill" or request.auto_submit):
         raise RuntimeError(browser.LAPTOP_ONLY)
     with template_ops.LOCK:
-        return _start_locked(request, restarts)
+        if request.action == "find" and link_settings.linked():
+            raise RuntimeError("Find new jobs on your home server.")
+        remote = request.action == "prepare" and link_settings.linked()
+        operation = _start_locked(request, restarts, remote)
+    # Registration keeps the profile active without holding the template lock over HTTP.
+    return _send_prepare(operation) if remote else operation
 
 
-def _start_locked(request: ApplyOperationRequest, restarts: int) -> ApplyOperation:
+def _start_locked(request: ApplyOperationRequest, restarts: int, remote: bool) -> ApplyOperation:
     if request.action != "find" and not request.application_ids:
         raise ValueError(f"{request.action} requires at least one selected application")
-    settings_snapshot = _captured_settings(request)
+    settings_snapshot = None if remote else _captured_settings(request)
     # One id per row, whichever alias the caller used (desktop and extension differ), so
     # `held_ids`, tab claims and watchers all compare the same string.
     selected = list(dict.fromkeys(
@@ -703,7 +709,7 @@ def _start_locked(request: ApplyOperationRequest, restarts: int) -> ApplyOperati
             application_ids=selected,
             total=1 if request.action == "find" else len(selected),
             excluded=excluded,
-            effective_model=_effective_model(request),
+            effective_model="" if remote else _effective_model(request),
             auto_submit=request.auto_submit,
             blocker_mode=request.blocker_mode,
             fill_mode=request.fill_mode,
@@ -715,6 +721,8 @@ def _start_locked(request: ApplyOperationRequest, restarts: int) -> ApplyOperati
             restarts=restarts,
         )
         _register(operation)
+    if remote:
+        return operation
     _persist(operation)
     threading.Thread(
         target=logs.call_in_context,
@@ -730,6 +738,31 @@ def _start_locked(request: ApplyOperationRequest, restarts: int) -> ApplyOperati
         daemon=True,
     ).start()
     return operation
+
+
+def _send_prepare(operation: ApplyOperation) -> ApplyOperation:
+    from resume_tailor.link import client_side
+
+    operation.started_at = _now()
+    try:
+        sent = client_side.prepare(operation.application_ids, force=operation.force_prepare)
+        operation.processed = operation.total
+        operation.completed = sent
+        operation.failed = operation.total - sent
+        operation.state = "completed_with_issues" if operation.failed else "completed"
+        message = f"Sent {sent} to your home server."
+        if operation.failed:
+            message += f" Could not send {operation.failed}."
+        _event(operation, "home_server", message)
+        return operation
+    except RuntimeError as exc:
+        operation.failed = operation.total
+        operation.state = "failed"
+        _event(operation, "failed", str(exc))
+        raise
+    finally:
+        operation.finished_at = _now()
+        _unregister(operation)
 
 
 def _wait_if_paused(operation: ApplyOperation) -> Literal["resume", "skip", "cancel"]:

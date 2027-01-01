@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from resume_tailor import config
+from resume_tailor.link import settings as link_settings
 
 TICK_SECONDS = 30.0
 STATE_FILENAME = "apply_scheduler.json"
@@ -199,7 +200,7 @@ def tick(
     ``busy`` reports whether another Apply workflow owns the browser (retried next
     tick, not skipped), ``start`` launches the run. Returns what happened, for tests.
     """
-    if not enabled:
+    if not enabled or link_settings.linked():
         return "disabled"
     current = now()
     state = load_state()

@@ -14,7 +14,9 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   deterministic (`screen`, `eligibility`, `language_gate`, `skill_gaps`, `followup_due`, `report_html`, `mail_signals`, `mail_actions`, `fit`, `tracker`, `salary`, `field_matcher` are pure, no LLM; `mail_imap` reads the
   mailbox over the network, read-only, no LLM).
 - **Every click goes through `clicks.py`**; every automatic submit passes `submit_guard.py`.
-- **Prepare uses Light task model routing; Fill runs under
+- **A linked laptop sends Prepare to its home server** through `operations.start`. The server
+  handles the nightly search and mail checks. Fill and review stay on the laptop.
+- **Local Prepare uses Light task model routing; Fill runs under
   `config.pinned(ApplySettings.model_spec)`**, mirrored from the app-wide Heavy task model.
   Apply operations capture both roles at start; later settings edits affect new operations.
 - **Fill failures self-heal in code** (retry/recover) rather than producing a review item.

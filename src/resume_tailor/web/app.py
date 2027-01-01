@@ -30,7 +30,7 @@ from resume_tailor.apply.funnel import operations as apply_operations
 from resume_tailor.apply.funnel import scheduler as apply_scheduler
 from resume_tailor.content import data, data_transfer
 from resume_tailor.infra import appearance, fake_llm, housekeeping, logs, server_lock
-from resume_tailor.link import server_side
+from resume_tailor.link import client_side, server_side
 from resume_tailor.web import (
     coverage_rescore,
     jobs,
@@ -190,12 +190,16 @@ async def lifespan(app: FastAPI):
         target=_mail_sync_loop, args=(_scheduler_stop,), name="mail-sync", daemon=True,
     )
     mail_checker.start()
+    if only_server:
+        client_side.start()
     from resume_tailor.apply.funnel import answer_harvest  # noqa: PLC0415
     with contextlib.suppress(Exception):
         answer_harvest.restore()
     yield
     from resume_tailor.infra import vertex_oauth
     vertex_oauth.cancel_all()
+    if only_server:
+        client_side.stop()
     answer_harvest.stop()
     jobs.get_queue().stop()
     _scheduler_stop.set()
@@ -338,6 +342,7 @@ from resume_tailor.web.routes import (  # noqa: E402, I001
     discovery as _discovery_routes,
     evidence as _evidence_routes,
     extension as _extension_routes,
+    home_server as _home_server_routes,
     jd as _jd_routes,
     jobs as _jobs_routes,
     libraries as _libraries_routes,
@@ -370,7 +375,7 @@ for _router in (
     _config_routes, _jobs_routes, _send_to_apply_routes, _after_send_routes, _applications_routes, _outcomes_routes,
     _resume_routes, _template_routes, _libraries_routes, _workspaces_routes, _diagnostics_routes,
     _secrets_routes, _setup_routes, _system_routes, _onboarding_routes,
-    _jd_routes, _answers_routes, _automation_routes, _discovery_routes,
+    _home_server_routes, _jd_routes, _answers_routes, _automation_routes, _discovery_routes,
     _extension_routes, _update_routes, _reference_routes, _search_presets_routes,
     _cover_letter_routes, _template_edit_routes, _vertex_routes, _desktop_routes,
     _mail_updates_routes, _pay_routes, _company_research_routes, _evidence_routes,

@@ -794,7 +794,11 @@ def get_daily_status() -> DailyStatusResponse:
 @router.post("/api/applications/daily-run", response_model=DailyStatusResponse, status_code=202)
 def run_daily_now() -> DailyStatusResponse:
     """Start the nightly discover/screen/tailor pass now (Apply settings → Run now)."""
+    from resume_tailor.link import settings as link_settings
     from resume_tailor.web import app as web_app  # the scheduler's own busy/start pair
+
+    if link_settings.linked():
+        raise HTTPException(409, "Start the nightly search on your home server.")
 
     apply_settings = JobSettings.model_validate(workspace.load_settings()["defaults"]).apply
     started = apply_scheduler.run_now(

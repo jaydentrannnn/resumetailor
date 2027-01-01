@@ -172,6 +172,10 @@ def _check() -> None:
 @router.post("/api/mail/account/check", response_model=AccountView)
 def check_now() -> AccountView:
     """Start a check now; the Tracker and this page poll for its result."""
+    from resume_tailor.link import settings as link_settings
+
+    if link_settings.linked():
+        raise HTTPException(409, "Check your email on your home server.")
     if mail_sync.load().imap is None:
         raise HTTPException(status_code=409, detail="Set up the email account first.")
     if mail_sync.running():

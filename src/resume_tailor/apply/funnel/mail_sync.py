@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from resume_tailor import config
 from resume_tailor.infra import atomic, secret_store
+from resume_tailor.link import settings as link_settings
 
 from . import mail_imap, mail_inbox, mail_signals, mail_store, outcomes, store, store_models
 
@@ -273,7 +274,7 @@ def open_mail(listed_id: str) -> mail_imap.OpenedMail:
 
 def tick(now: datetime | None = None) -> None:
     """One scheduler wake-up: start a check when one is due and none is running."""
-    if running() or not due(now or datetime.now(UTC), load()):
+    if link_settings.linked() or running() or not due(now or datetime.now(UTC), load()):
         return
     with contextlib.suppress(AlreadyRunning):  # Another check started first.
         run()
