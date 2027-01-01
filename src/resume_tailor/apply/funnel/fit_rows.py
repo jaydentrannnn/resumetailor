@@ -133,8 +133,9 @@ def for_row(app: store_models.Application,
         total = screen.coverage_total
         matched = (screen.coverage_matched if screen.page_coverage_matched is None
                    else screen.page_coverage_matched)
-    key = (app.source_job_id, getattr(app, "revision", 0), app.jd_text_path, matched, total,
-           screen.seniority if screen else "", digest)
+    # The person too: on a server the same job is a row of several people.
+    key = (config.person_or_none(), app.source_job_id, getattr(app, "revision", 0),
+           app.jd_text_path, matched, total, screen.seniority if screen else "", digest)
     with _lock:
         if (hit := _cache.get(key)) is not None:
             return hit

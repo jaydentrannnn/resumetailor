@@ -262,9 +262,12 @@ def test_settings_routes_and_secrets(home, caplog, monkeypatch):
     assert settings.linked()
     assert not client.delete(path).json()["linked"]
     assert store.get("local") and not settings.load()
-    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server")
+
+
+def test_a_server_has_no_home_server_of_its_own(on_server):
+    client = TestClient(app, headers=on_server.headers)
     for method, suffix in [("GET", ""), ("DELETE", ""), ("POST", "/connect"), ("POST", "/sync")]:
-        assert client.request(method, path + suffix).status_code == 404
+        assert client.request(method, "/api/home-server" + suffix).status_code == 404
 
 
 def test_offline_replay_undo_and_order(linked):

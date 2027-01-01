@@ -68,7 +68,8 @@ def remove(job: job_types.Job) -> None:
 
 
 def load_all() -> list[job_types.Job]:
-    """Every saved job of every profile, in the order they were queued."""
+    """Every saved job of every profile (the current person's), in the order they were
+    queued."""
     found = [
         job
         for workspace_id in _profiles()

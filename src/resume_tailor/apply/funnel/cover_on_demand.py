@@ -24,6 +24,7 @@ from resume_tailor import config
 from resume_tailor.apply.funnel import packet as packet_mod
 from resume_tailor.apply.funnel.packet_models import Packet
 from resume_tailor.infra import run_lock
+from resume_tailor.infra.per_person import PerPerson, PersonLock
 
 _log = logging.getLogger(__name__)
 
@@ -35,11 +36,11 @@ SKIPPED_NOTE = "Optional cover-letter field left empty"
 
 _COVER_FILES = ("cover.pdf", "cover.docx")
 
-_LOCK = threading.Lock()
+_LOCK = PersonLock()
 #: Letters written while Fill answers the rest of the form (`start`).
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cover-letter")
-#: Background letters not finished yet, queued or writing (`busy`).
-_RUNNING = 0
+#: Background letters not finished yet, queued or writing (`busy`), one entry each.
+_RUNNING: PerPerson[list[None]] = PerPerson(list)
 _RUNNING_LOCK = threading.Lock()
 
 CoverMode = Literal["off", "required", "optional", "every"]
@@ -115,11 +116,10 @@ def start(pkt: Packet) -> Future[bool]:
     pinned to the profile it started in, and `busy` holds a profile switch until it is
     done: v1.24.0 read the live profile's paths, so a switch in between wrote the packet
     into the other profile's output folder."""
-    global _RUNNING
     # Outside a run, paths come from the process default, which a switch rebinds.
     pinned = None if config.in_run_context() else config.default_context()
     with _RUNNING_LOCK:
-        _RUNNING += 1
+        _RUNNING.get().append(None)
     try:
         return config.submit_in_context(_POOL, _ensure_pinned, pkt, pinned)
     except BaseException:
@@ -130,7 +130,7 @@ def start(pkt: Packet) -> Future[bool]:
 def busy() -> bool:
     """Whether a background letter is still queued or being written."""
     with _RUNNING_LOCK:
-        return _RUNNING > 0
+        return bool(_RUNNING.get())
 
 
 def _ensure_pinned(pkt: Packet, pinned: config.RunContext | None) -> bool:
@@ -144,9 +144,8 @@ def _ensure_pinned(pkt: Packet, pinned: config.RunContext | None) -> bool:
 
 
 def _finished() -> None:
-    global _RUNNING
     with _RUNNING_LOCK:
-        _RUNNING -= 1
+        _RUNNING.get().pop()
 
 
 def resolve(pkt: Packet, mode: CoverMode, *, required: bool) -> tuple[Action, bool]:

@@ -46,6 +46,7 @@ from resume_tailor.apply.funnel import (
 from resume_tailor.apply.funnel import attention as attention_mod
 from resume_tailor.apply.funnel.daily_row_run import PrepareInterrupted
 from resume_tailor.infra import atomic, logs
+from resume_tailor.infra.per_person import PerPerson, PersonDict, PersonSet
 from resume_tailor.link import settings as link_settings
 from resume_tailor.web import jobs, template_ops
 from resume_tailor.web.schemas import ApplyOperationRequest, ApplySettings, JobSettings
@@ -208,17 +209,18 @@ class _Controls:
 
 
 #: Operations running now, by id, oldest first (the live objects their workers update).
-_ACTIVE: dict[str, ApplyOperation] = {}
-_CONTROLS: dict[str, _Controls] = {}
-#: A registry edit (`registry_edit_idle`) is in progress; nothing starts meanwhile.
-_EDITING = False
+#: Like everything below, each person's own: two people can track the same posting.
+_ACTIVE: PersonDict[str, ApplyOperation] = PersonDict()
+_CONTROLS: PersonDict[str, _Controls] = PersonDict()
+#: Set while a registry edit (`registry_edit_idle`) is in progress; nothing starts meanwhile.
+_EDITING: PerPerson[threading.Event] = PerPerson(threading.Event)
 #: Applications whose tab a worker is on now: a Fill or Prepare item from the moment its
 #: dispatcher takes it, a review action from its start. Claimed under `_LOCK`, so two
 #: never act on one tab (v1.25.0 looked at `in_flight`, which a review action never
 #: fills: two corrections ran on one tab and could overwrite each other).
-_AT_WORK: set[str] = set()
+_AT_WORK: PersonSet[str] = PersonSet()
 #: Rows a route is editing now (`rows_idle`): held, so no batch starts on them.
-_EDITING_ROWS: set[str] = set()
+_EDITING_ROWS: PersonSet[str] = PersonSet()
 
 
 def _ctl(operation: ApplyOperation) -> _Controls:
@@ -229,17 +231,16 @@ def _ctl(operation: ApplyOperation) -> _Controls:
 @contextmanager
 def registry_edit_idle():
     """Exclude explicit and daily Apply workers during a registry mutation."""
-    global _EDITING
     with _LOCK:
-        if _ACTIVE or _EDITING:
+        if _ACTIVE or _EDITING.get().is_set():
             raise RuntimeError("Another Apply operation is running")
-        _EDITING = True
+        _EDITING.get().set()
     try:
         with daily.registry_edit_idle():
             yield
     finally:
         with _LOCK:
-            _EDITING = False
+            _EDITING.get().clear()
 
 
 @contextmanager
@@ -249,7 +250,7 @@ def rows_idle(application_ids: list[str]):
     tab, and while the nightly run is busy. Batches on other rows go on meanwhile."""
     ids = {store.app_id(application_id) or application_id for application_id in application_ids}
     with _LOCK:
-        if _EDITING or daily_progress.daily_busy():
+        if _EDITING.get().is_set() or daily_progress.daily_busy():
             raise RuntimeError("Another Apply workflow is running; try again when it finishes")
         busy = {application_id for application_id in ids if row_busy(application_id)}
         if busy:
@@ -317,7 +318,7 @@ def _held_elsewhere(operation: ApplyOperation | None = None) -> set[str]:
 def _start_refusal(action: str) -> str:
     """Why an operation of ``action`` cannot start beside the ones running, or ""."""
     with _LOCK:
-        if _EDITING:
+        if _EDITING.get().is_set():
             return "Another Apply operation is running"
         running = list(_ACTIVE.values())
     if daily_progress.daily_busy():
@@ -727,7 +728,7 @@ def _start_locked(request: ApplyOperationRequest, restarts: int, remote: bool) -
         return operation
     _persist(operation)
     threading.Thread(
-        target=logs.call_in_context,
+        target=config.carry_person(logs.call_in_context),
         args=(
             operation.operation_id,
             _worker,
@@ -1611,7 +1612,8 @@ def _worker(
             _persist(operation)
 
     threading.Thread(
-        target=heartbeat, name=f"apply-heartbeat-{operation.operation_id[:8]}", daemon=True
+        target=config.carry_person(heartbeat),
+        name=f"apply-heartbeat-{operation.operation_id[:8]}", daemon=True,
     ).start()
     # What finished before a Cancel took effect, for the banner (audit #24).
     cancelled_note = "Cancelled"
@@ -1793,7 +1795,7 @@ def _start_review_locked(
         _register(operation)
     _persist(operation)
     threading.Thread(
-        target=logs.call_in_context,
+        target=config.carry_person(logs.call_in_context),
         args=(operation.operation_id, _review_worker, operation, source_job_id, correction),
         name=f"apply-{action}-{operation.operation_id[:8]}",
         daemon=True,

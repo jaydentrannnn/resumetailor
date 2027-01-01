@@ -19,8 +19,7 @@ from tests.apply.funnel.test_apply_daily import apply_paths, stub_pipeline  # no
 
 
 @pytest.fixture
-def taken(monkeypatch):
-    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server")
+def taken(on_server):
     return store.upsert(store_models.Application(
         source="test", source_job_id="one", company="Example", role="Intern", status="needs_browser",
         job_id="original", link=store_models.LinkState(run_id="original", taken_at="today"),
@@ -54,8 +53,9 @@ def test_housekeeping_leaves_taken_folder_intact(taken, tmp_path):
     assert (folder / rerender.TEMPLATE).is_file()
 
 
-def test_nightly_skips_taken_but_manual_prepare_replaces_it(stub_pipeline, apply_paths, monkeypatch):
-    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server")
+def test_nightly_skips_taken_but_manual_prepare_replaces_it(
+    on_server, stub_pipeline, apply_paths, monkeypatch
+):
     settings = ApplySettings(enabled=True)
     daily.run_daily(settings=settings)
     app = store.get(stub_pipeline.job_id)

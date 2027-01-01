@@ -116,7 +116,7 @@ def retry_application(source_job_id: str) -> store_models.Application:
         app.error = None
         saved = store.upsert(app)
         threading.Thread(
-            target=_finish_tailor_retry,
+            target=config.carry_person(_finish_tailor_retry),
             args=(source_job_id, job.job_id),
             name=f"apply-retry-{source_job_id}",
             daemon=True,

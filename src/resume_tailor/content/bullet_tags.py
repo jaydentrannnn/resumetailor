@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from .. import config
+from ..infra.per_person import PersonDict
 from . import libraries
 
 if TYPE_CHECKING:
@@ -51,9 +52,9 @@ class _Annotation:
     inferred: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
-#: Fallback outside any run context (CLI, eval replays, tests); a run binds its own via
-#: `config.set_annotation`.
-_ANNOTATION = _Annotation()
+#: Fallback outside any run context (CLI, eval replays, tests) under the one key "now"; a
+#: run binds its own via `config.set_annotation`.
+_ANNOTATION: PersonDict[str, _Annotation] = PersonDict(lambda: {"now": _Annotation()})
 
 
 _EMPTY = _Annotation()
@@ -66,7 +67,7 @@ def _current() -> _Annotation:
     fallback is whatever some earlier caller installed, possibly for another resume.
     """
     if not config.in_run_context():
-        return _ANNOTATION
+        return _ANNOTATION["now"]
     bound = config.active_annotation()
     return bound if bound is not None else _EMPTY
 
@@ -173,9 +174,8 @@ def annotate(resume: MasterResume, inferred: Mapping[str, Iterable[str]] | None 
 
 
 def _install(annotation: _Annotation) -> None:
-    global _ANNOTATION
     if not config.set_annotation(annotation):
-        _ANNOTATION = annotation
+        _ANNOTATION["now"] = annotation
 
 
 def _canonical_inferred(

@@ -50,6 +50,8 @@ def _run_build(
     real build script.
     """
     script = config.PROJECT_ROOT / "scripts" / "build_template.py"
+    if config.is_server():  # another process would not know whose template this is
+        return 1, "building in-process"
     if getattr(sys, "frozen", False) or not script.is_file():
         # The desktop build ships no scripts/, and its sys.executable is the server
         # itself: spawning it would start a second server, not a build. A non-zero

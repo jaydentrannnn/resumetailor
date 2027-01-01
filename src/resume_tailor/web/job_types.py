@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from resume_tailor import config
 from resume_tailor.content import industries
 from resume_tailor.pipeline.events import ProgressEvent
 from resume_tailor.web.schemas import (
@@ -45,6 +46,8 @@ class Job:
     #: Profile that owned this run when it was submitted — needed so `GET /api/jobs`
     #: after a profile switch does not list another workspace's in-memory jobs.
     workspace_id: str | None = None
+    #: Whose run this is on a server: whoever made it. None on a desktop.
+    person: str | None = field(default_factory=config.person_or_none)
     #: Optional posting provenance for the apply funnel (URL, company, Simplify id).
     metadata: RunMetadata | None = None
     error: str | None = None

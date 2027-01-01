@@ -14,7 +14,9 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +25,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from resume_tailor import config, workspace
+from resume_tailor import accounts, config, workspace
+from resume_tailor.accounts import fence
 from resume_tailor.apply.funnel import daily as apply_daily
 from resume_tailor.apply.funnel import daily_progress, mail_sync
 from resume_tailor.apply.funnel import operations as apply_operations
@@ -63,7 +66,7 @@ def _run_scheduled() -> None:
 
 def _start_daily_run() -> None:
     threading.Thread(
-        target=_run_scheduled,
+        target=config.carry_person(_run_scheduled),
         name="apply-daily-scheduled",
         daemon=True,
     ).start()
@@ -80,29 +83,33 @@ def _apply_scheduler_tick() -> None:
     )
 
 
-def _apply_scheduler_loop(stop: threading.Event) -> None:
-    """Tick at startup (catch-up), then every `apply_scheduler.TICK_SECONDS`. A home server
-    first starts what its laptop asked for, so the nightly run never goes ahead of it."""
+def _apply_wake() -> None:
+    """One person's turn. A home server first starts what their laptop asked for, so the
+    nightly run never goes ahead of it."""
+    if config.is_server():
+        server_side.start_wanted()
+    _apply_scheduler_tick()
+
+
+def _every(stop: threading.Event, seconds: float, step: Callable[[], None], what: str) -> None:
+    """Run ``step`` for everyone now, then every ``seconds`` until ``stop``."""
     while True:
         try:
-            if config.is_server():
-                server_side.start_wanted()
-            _apply_scheduler_tick()
-        except Exception:  # noqa: BLE001 - scheduler must never crash the process
-            _log.exception("apply scheduler tick failed")
-        if stop.wait(apply_scheduler.TICK_SECONDS):
+            accounts.each_person(step, what)
+        except Exception:  # noqa: BLE001 - never ends the loop, e.g. a busy account list
+            _log.exception("%s failed", what)
+        if stop.wait(seconds):
             return
+
+
+def _apply_scheduler_loop(stop: threading.Event) -> None:
+    """Tick at startup (catch-up), then every `apply_scheduler.TICK_SECONDS`."""
+    _every(stop, apply_scheduler.TICK_SECONDS, _apply_wake, "apply scheduler tick")
 
 
 def _mail_sync_loop(stop: threading.Event) -> None:
     """The app's own mailbox check (`mail_sync.tick`): due after startup, then on schedule."""
-    while True:
-        try:
-            mail_sync.tick()
-        except Exception:  # noqa: BLE001 - a mail check must never crash the process
-            _log.exception("mail check tick failed")
-        if stop.wait(mail_sync.TICK_SECONDS):
-            return
+    _every(stop, mail_sync.TICK_SECONDS, mail_sync.tick, "mail check tick")
 
 
 def _restore_tailoring() -> None:
@@ -135,13 +142,9 @@ def _resume_prepare() -> None:
         _log.exception("could not continue an interrupted Prepare")
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Resolve the active workspace (migrating the legacy layout on first boot)."""
-    log_dir = config.log_dir_setting()
-    if log_dir is not None:
-        logs.setup_logging(log_dir)
-    fake_llm.warn_if_enabled()
+def _open_desktop() -> None:
+    """The desktop's sign-in link and its one user's active workspace (migrating the
+    legacy layout on first boot). A server loads each person in `accounts.prepare`."""
     token = security.session_token()
     if token is not None:
         security.write_token_file(token)
@@ -150,13 +153,14 @@ async def lifespan(app: FastAPI):
     result = workspace.bootstrap()
     if result is not None:
         web_state.migrated_from_legacy = result.migrated
+
+
+def _start_up(only_server: bool) -> None:
+    """Bring one person's data up to date and carry on the work a restart cut off."""
     # Before serving: no request may see a half-converted template. Never raises.
     template_migration.migrate_all()
-    only_server = server_lock.claim()
     if only_server:
         _restore_tailoring()
-    else:
-        _log.warning("another ResumeTailor is running on this data; its work is left to it")
     try:
         # Before the row sync below, so Apply rows pick up the re-scored figures.
         rescored = coverage_rescore.run()
@@ -177,7 +181,27 @@ async def lifespan(app: FastAPI):
         skill_refresh.schedule(data.load())
     except Exception:  # noqa: BLE001 — no resume yet, or unreadable: nothing to warm
         _log.info("skill cache warm-up skipped", exc_info=True)
-    threading.Thread(target=housekeeping.run, name="housekeeping", daemon=True).start()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start the app: everyone's data first, then the clean-up, nightly and mail threads."""
+    log_dir = config.log_dir_setting()
+    if log_dir is not None:
+        logs.setup_logging(log_dir)
+    fake_llm.warn_if_enabled()
+    if config.is_server():
+        fence.install()
+    else:
+        _open_desktop()
+    only_server = server_lock.claim()
+    if not only_server:
+        _log.warning("another ResumeTailor is running on this data; its work is left to it")
+    accounts.each_person(partial(_start_up, only_server), "start-up")
+    threading.Thread(
+        target=accounts.each_person, args=(housekeeping.run, "clean-up"),
+        name="housekeeping", daemon=True,
+    ).start()
     _scheduler_stop.clear()
     scheduler = threading.Thread(
         target=_apply_scheduler_loop,

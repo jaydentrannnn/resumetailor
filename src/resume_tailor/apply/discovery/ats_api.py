@@ -146,13 +146,14 @@ def _smartrecruiters(company: str, job_id: str) -> str | None:
 
 def _ashby(company: str, job_id: str) -> str | None:
     """Fetch Ashby board once, then locate the job by id."""
-    if company not in _ASHBY_BOARD_CACHE:
+    # Held here, not read back: another person's nightly run may clear the cache meanwhile.
+    board = _ASHBY_BOARD_CACHE.get(company)
+    if board is None:
         url = f"https://api.ashbyhq.com/posting-api/job-board/{company}"
         data = _get_json(url)
         if not isinstance(data, dict):
             return None
-        _ASHBY_BOARD_CACHE[company] = data
-    board = _ASHBY_BOARD_CACHE[company]
+        board = _ASHBY_BOARD_CACHE[company] = data
     jobs = board.get("jobs") or []
     if not isinstance(jobs, list):
         return None

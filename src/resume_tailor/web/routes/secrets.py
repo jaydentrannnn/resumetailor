@@ -35,7 +35,7 @@ class SecretWrite(BaseModel):
 
 
 def _state(name: str) -> SecretState:
-    if os.environ.get(name):
+    if os.environ.get(name) and not config.is_server():  # the server's own, never used
         return SecretState(name=name, set=True, source="env")
     try:
         saved = bool(secret_store.get(f"api_key:{name}"))

@@ -122,7 +122,7 @@ def test_import_rejects_unsafe_and_foreign_zips(active):
 def test_reset_moves_everything_to_trash_and_starts_fresh(active):
     trash = data_transfer.reset_workspace(active)
     config.set_active_workspace(active, create_dirs=True)
-    store._cache = None
+    store._cache.clear()
     assert store.load_all() == {}
     assert (trash / "data" / "app.db").exists()
     assert (trash / "output" / "jobs" / "j1" / "resume.pdf").exists()

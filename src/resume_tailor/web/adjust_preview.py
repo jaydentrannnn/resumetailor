@@ -30,6 +30,7 @@ from resume_tailor.document import (
     thumbnails,
 )
 from resume_tailor.document.template_adjust import Adjustments
+from resume_tailor.infra.per_person import PersonDict
 
 from . import template_edit, template_ops
 
@@ -37,7 +38,7 @@ from . import template_edit, template_ops
 WIDTH = 1100
 #: Previews kept on disk; older ones are removed as new ones are made.
 _KEEP = 12
-_TICKET = {"latest": 0}
+_TICKET: PersonDict[str, int] = PersonDict(lambda: {"latest": 0})
 _TICKET_LOCK = threading.Lock()
 
 

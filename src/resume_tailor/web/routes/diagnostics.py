@@ -67,7 +67,8 @@ def build_bundle() -> bytes:
         bundle.writestr(
             "settings.redacted.json", logs.redact(json.dumps(settings, indent=2, default=str))
         )
-        for path in logs.log_files():
+        # A server's log is about everyone, so it stays with whoever runs the server.
+        for path in [] if config.is_server() else logs.log_files():
             # Logs are redacted when written; redact again so older lines written
             # before a new pattern existed are covered too.
             text = path.read_text(encoding="utf-8", errors="replace")

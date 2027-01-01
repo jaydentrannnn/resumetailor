@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from resume_tailor import config, workspace
 from resume_tailor.content import bullet_tags, evidence_store
 from resume_tailor.content.data import MasterResume
+from resume_tailor.infra.per_person import PersonDict
 from resume_tailor.pipeline import tag_infer
 from resume_tailor.web import job_routing
 from resume_tailor.web.schemas import JobSettings
@@ -43,10 +44,13 @@ _LOCK = threading.Lock()
 _CHANGED = threading.Condition(_LOCK)
 #: How long a tailoring run waits for an in-flight refresh before inferring on its own.
 JOIN_TIMEOUT_S = 180.0
-_pending: _Job | None = None
-_running: str | None = None  # workspace id being refreshed ("" for the legacy default)
-_thread: threading.Thread | None = None
-_errors: dict[str, str] = {}
+#: One refresh and one waiting save for each person (`config.person_or_none`; a desktop
+#: has the one entry None). `_running` holds the workspace id being refreshed ("" for the
+#: legacy default), and `_errors` the last failure by workspace.
+_pending: dict[str | None, _Job] = {}
+_running: dict[str | None, str] = {}
+_threads: dict[str | None, threading.Thread] = {}
+_errors: PersonDict[str, str] = PersonDict()
 
 
 def _slot(workspace_id: str | None) -> str:
@@ -84,27 +88,32 @@ def cached_inference(resume: MasterResume) -> dict[str, list[str]]:
 
 def schedule(resume: MasterResume) -> None:
     """Queue a refresh for the active workspace's freshly saved `resume`."""
-    global _pending, _thread
     try:
         routing = tailor_routing()
     except Exception:  # noqa: BLE001 - a refresh is a convenience; the save already landed
         _log.warning("skill refresh not scheduled", exc_info=True)
         return
     job = _Job(config.active_workspace_id(), resume, routing)
+    person = config.person_or_none()
     with _LOCK:
-        _pending = job
-        if _thread is not None and _thread.is_alive():
+        _pending[person] = job
+        if (worker := _threads.get(person)) is not None and worker.is_alive():
             return
-        _thread = threading.Thread(target=_worker, name="skill-refresh", daemon=True)
-        _thread.start()
+        _threads[person] = threading.Thread(
+            target=config.carry_person(_worker), name="skill-refresh", daemon=True
+        )
+        _threads[person].start()
 
 
 def _worker() -> None:
-    global _pending, _running
+    person = config.person_or_none()
     while True:
         with _LOCK:
-            job, _pending = _pending, None
-            _running = None if job is None else _slot(job.workspace_id)
+            job = _pending.pop(person, None)
+            if job is None:
+                _running.pop(person, None)
+            else:
+                _running[person] = _slot(job.workspace_id)
             _CHANGED.notify_all()
             if job is None:
                 return
@@ -138,7 +147,11 @@ def _run(job: _Job) -> None:
 
 def _busy(slot: str) -> bool:
     """Caller holds `_LOCK`."""
-    return _running == slot or (_pending is not None and _slot(_pending.workspace_id) == slot)
+    person = config.person_or_none()
+    pending = _pending.get(person)
+    return _running.get(person) == slot or (
+        pending is not None and _slot(pending.workspace_id) == slot
+    )
 
 
 def status() -> tuple[bool, str | None]:

@@ -24,15 +24,11 @@ JD = "Backend engineer at Acme. You will build APIs in Python and SQL. " * 12
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server")
-    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path / "output")
-    monkeypatch.setattr(config, "APPLICATIONS_PATH", tmp_path / "applications.json")
-    monkeypatch.setattr(config, "APPLICATIONS_OUTPUT_DIR", tmp_path / "output" / "applications")
+def client(on_server, monkeypatch):
     entry = workspace.WorkspaceEntry(id="mine", label="My profile", created_at="")
     monkeypatch.setattr(config, "active_workspace_id", lambda: "mine")
     monkeypatch.setattr(workspace, "resolve", lambda _id: entry)
-    return TestClient(app)
+    return TestClient(app, headers=on_server.headers)
 
 
 @pytest.fixture
@@ -463,12 +459,13 @@ def test_a_row_finished_on_the_laptop_is_not_prepared_later(client, monkeypatch,
 
 
 @pytest.mark.parametrize("server", [True, False])
-def test_only_a_servers_scheduler_starts_them(monkeypatch, server):
+def test_only_a_servers_scheduler_starts_them(request, monkeypatch, server):
     import threading
 
     from resume_tailor.web import app as web_app
 
-    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server" if server else "")
+    if server:
+        request.getfixturevalue("on_server")
     calls = []
     monkeypatch.setattr(server_side, "start_wanted", lambda: calls.append("wanted"))
     monkeypatch.setattr(web_app, "_apply_scheduler_tick", lambda: calls.append("nightly"))

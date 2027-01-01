@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from resume_tailor import config
+from resume_tailor.accounts import store as accounts_store
 from resume_tailor.apply.answers import profile
 from resume_tailor.apply.discovery import fetch_browser, fetch_jd
 from resume_tailor.apply.driver import browser, browser_launch
@@ -24,9 +25,7 @@ MESSAGE = "Forms are filled in the laptop app."
 
 
 @pytest.fixture(autouse=True)
-def server(monkeypatch):
-    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server")
-
+def server(on_server, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("Tried to reach a browser")
 
@@ -37,6 +36,13 @@ def server(monkeypatch):
     ):
         for name in names:
             monkeypatch.setattr(module, name, forbidden)
+    return on_server
+
+
+@pytest.fixture
+def client(server, client):
+    client[0].headers.update(server.headers)
+    return client
 
 
 @pytest.mark.parametrize("mode,submit", [
@@ -117,14 +123,12 @@ def test_only_the_password_is_refused(client, monkeypatch):
 @pytest.mark.parametrize("scheme,forwarded,secure", [
     ("http", "", False), ("https", "", True), ("http", "https", True),
 ])
-def test_proxy_cookie_and_upload(client, monkeypatch, scheme, forwarded, secure):
+def test_proxy_cookie_and_upload(client, server, monkeypatch, scheme, forwarded, secure):
     c, _ = client
     monkeypatch.setenv("RESUME_TAILOR_ALLOWED_HOSTS", "home.test")
-    monkeypatch.setenv("RESUME_TAILOR_TOKEN", "auto")
-    from resume_tailor.web import security
-
+    del c.headers["X-RT-Token"]
     base = f"{scheme}://home.test"
-    res = c.get(base + "/", params={"t": security.session_token()},
+    res = c.get(base + "/", params={"t": accounts_store.issue(server.id, "signin")},
                 headers={"X-Forwarded-Proto": forwarded}, follow_redirects=False)
     assert res.status_code == 303 and "t=" not in res.headers["location"]
     assert ("Secure" in res.headers["set-cookie"]) is secure
@@ -156,5 +160,4 @@ def test_cloud_picker_and_errors(client, monkeypatch):
 
 
 def test_no_local_google_sign_in(client):
-    result = client[0].post("/api/vertex/auth")
-    assert result.status_code == 409 and "Gemini API key" in result.json()["detail"]
+    assert client[0].post("/api/vertex/auth").status_code == 404

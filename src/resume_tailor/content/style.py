@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import hashlib
 
+from ..infra.per_person import PersonDict
+
 #: Default style block for resume bullet rewriting — the editable portions of
 #: ``rewrite_prompts._SYSTEM``.
 DEFAULT_REWRITE_STYLE = """\
@@ -107,7 +109,7 @@ _DEFAULTS = {
     "cover": DEFAULT_COVER_STYLE,
 }
 #: ``None`` means use the shipped default assembly; a string is a user override.
-_ACTIVE: dict[str, str | None] = {stage: None for stage in _STAGES}
+_ACTIVE: PersonDict[str, str | None] = PersonDict(lambda: dict.fromkeys(_STAGES))
 
 
 def activate(

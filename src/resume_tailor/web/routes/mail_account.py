@@ -13,6 +13,7 @@ import threading
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from resume_tailor import config
 from resume_tailor.apply.funnel import mail_imap, mail_inbox, mail_store, mail_sync
 from resume_tailor.infra import secret_store
 
@@ -180,7 +181,9 @@ def check_now() -> AccountView:
         raise HTTPException(status_code=409, detail="Set up the email account first.")
     if mail_sync.running():
         raise HTTPException(status_code=409, detail="A check is already running.")
-    threading.Thread(target=_check, name="mail-check", daemon=True).start()
+    threading.Thread(
+        target=config.carry_person(_check), name="mail-check", daemon=True
+    ).start()
     result = view()
     result.running = True
     return result

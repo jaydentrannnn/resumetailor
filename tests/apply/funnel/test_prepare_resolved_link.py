@@ -132,7 +132,7 @@ def test_store_folds_stranded_rows_on_open(apply_paths, monkeypatch):  # noqa: F
     store.save_all({stranded.canonical_key: stranded, real.canonical_key: real})
     # As a database an older version wrote, opened by a new process.
     monkeypatch.setattr(store, "_repaired", set())
-    monkeypatch.setattr(store, "_cache", None)
+    monkeypatch.setattr(store, "_cache", {})
 
     assert list(store.load_all()) == [real.canonical_key]
     kept = store.get(SOURCE_JOB_ID)

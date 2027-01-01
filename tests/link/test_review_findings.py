@@ -95,7 +95,7 @@ def test_a_failed_forced_prepare_is_not_started_again_and_again(client, prepare,
 
     def start(request):  # as `operations.start`: the work begins on another thread
         started.append(request.application_ids)
-        threads.append(threading.Thread(target=prepare_quietly))
+        threads.append(threading.Thread(target=config.carry_person(prepare_quietly)))
         threads[-1].start()
         assert working.wait(10)
 
@@ -289,7 +289,8 @@ def test_the_same_results_in_parallel_record_one_submission(client):  # noqa: F8
     _row()
     result = models.ResultUp(server_id="a", run_id="run1", changes=[models.StatusUp(
         change_id="0", status="submitted", at="2026-12-20T10:00:00+00:00", note=AUTO_NOTE)])
-    threads = [threading.Thread(target=server_results.receive, args=([result],)) for _ in range(8)]
+    receive = config.carry_person(server_results.receive)
+    threads = [threading.Thread(target=receive, args=([result],)) for _ in range(8)]
     for thread in threads:
         thread.start()
     for thread in threads:

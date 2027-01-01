@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from resume_tailor import config
 from resume_tailor.infra import atomic, secret_store
+from resume_tailor.infra.per_person import PersonLock
 from resume_tailor.link import settings as link_settings
 
 from . import mail_imap, mail_inbox, mail_signals, mail_store, outcomes, store, store_models
@@ -46,7 +47,8 @@ _SENDER = re.compile(r"(?:[^@\s]+@)?[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 _FALLBACK_DAYS = 30
 
 _SETTINGS_LOCK = threading.Lock()
-_RUN_LOCK = threading.Lock()
+#: One check at a time for each person.
+_RUN_LOCK = PersonLock()
 #: When this process started: the first tick after it checks whatever the schedule.
 _STARTED = datetime.now(UTC)
 

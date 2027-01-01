@@ -16,7 +16,7 @@ single `original_export.docx` / `main_template.docx` / `template_profile.json` t
 
 from __future__ import annotations
 
-import threading
+from resume_tailor.infra.per_person import PersonLock
 
 #: Reject uploads larger than this before writing anything under templates/.
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -33,8 +33,10 @@ _LIBRARY_LABEL_MAX = 80
 FIXED_BACKUP_DIR = "fixed_backup"
 FIXED_PIN_MARKER = "fixed_pinned"
 
-#: Serialises preview render and baseline install so Word/LibreOffice is never concurrent.
-LOCK = threading.Lock()
+#: Serialises preview render and baseline install, and with them every change to the
+#: active profile. Each person on a server has their own; LibreOffice itself takes turns
+#: in `document/convert.py`.
+LOCK = PersonLock()
 
 
 class TemplateValidationError(ValueError):

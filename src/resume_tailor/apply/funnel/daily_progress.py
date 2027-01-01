@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from resume_tailor.apply.funnel import attention as attention_mod
 from resume_tailor.apply.funnel import store_models
+from resume_tailor.infra.per_person import PerPerson, PersonLock
 
 
 class FindProgress(BaseModel):
@@ -23,7 +24,8 @@ class FindProgress(BaseModel):
 
 ProgressCallback = Callable[[FindProgress], None]
 
-_DAILY_LOCK = threading.Lock()
+#: One nightly run at a time for each person.
+_DAILY_LOCK = PersonLock()
 
 #: Guards `_LIVE` only. Never held across IO — a reader must not block a run.
 _PROGRESS_LOCK = threading.Lock()
@@ -83,7 +85,7 @@ class DailyProgress(BaseModel):
 #: Mutable backing store for `daily_status`, swapped field-by-field under
 #: `_PROGRESS_LOCK`. Holds a reference to the run's live `DailySummary` so
 #: counters read through without copying on every poll.
-_LIVE = DailyProgress()
+_LIVE: PerPerson[DailyProgress] = PerPerson(DailyProgress)
 
 def daily_busy() -> bool:
     """True when a daily run holds ``_DAILY_LOCK``."""
@@ -93,7 +95,7 @@ def _progress_set(**fields: Any) -> None:
     """Patch the live progress record under `_PROGRESS_LOCK`."""
     with _PROGRESS_LOCK:
         for key, value in fields.items():
-            setattr(_LIVE, key, value)
+            setattr(_LIVE.get(), key, value)
 
 def _bump(summary: DailySummary, field: str) -> None:
     """Keep counters and live progress snapshots consistent across row workers."""
@@ -124,7 +126,7 @@ def daily_status() -> DailyProgress:
     pass, so handing out the live object would let counters change mid-response.
     """
     with _PROGRESS_LOCK:
-        snapshot = _LIVE.model_copy(deep=True)
+        snapshot = _LIVE.get().model_copy(deep=True)
     # `running` is authoritative from the lock, not from a field a crashed run
     # might have left set.
     snapshot.running = daily_busy()

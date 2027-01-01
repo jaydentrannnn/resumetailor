@@ -114,8 +114,9 @@ def catalog_url() -> str:
 
 
 def cache_path() -> Path:
-    """Where the last good remote copy is kept (shared by all profiles)."""
-    return config.DATA_ROOT / CACHE_FILENAME
+    """Where the last good remote copy is kept: one for all profiles, and on a server for
+    everyone, since the same public file is fetched for all."""
+    return config.shared_dir() / CACHE_FILENAME
 
 
 @lru_cache(maxsize=1)

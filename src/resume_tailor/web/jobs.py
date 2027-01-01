@@ -3,6 +3,9 @@
 Each job enters a context that captures its workspace paths, calibration, backend
 routing, vocabulary, and writing style. PDF conversion is serialized in convert.py.
 
+A server has one queue for everyone. A job carries its person, runs as them, and nobody
+else can see, cancel or wait on it: every lookup here answers for the current person only.
+
 Each job writes into `output/jobs/<job_id>/` so successive runs never overwrite each
 other's `.docx` / `.pdf`. JD and score caches stay in the shared `config.CACHE_DIR`.
 """
@@ -41,6 +44,10 @@ def _context(job: job_types.Job) -> config.RunContext:
     if job.workspace_id is None:
         return config.default_context()
     return config.context_for_workspace(job.workspace_id)
+
+
+def _mine(job: job_types.Job) -> bool:
+    return job.person == config.person_or_none()
 
 
 class JobQueue:
@@ -121,9 +128,10 @@ class JobQueue:
     def restore(self) -> int:
         """Queue again every job the last process left unfinished; returns how many.
 
-        Called once at startup, before anything else looks for orphaned work. Jobs keep
-        their ID, profile, inputs and order. One that had in fact ended only gets its
-        Apply row settled, and one cut short `job_store.MAX_ATTEMPTS` times is failed.
+        Called once at startup, on a server once for each person, before anything else
+        looks for orphaned work. Jobs keep their ID, profile, inputs and order. One that
+        had in fact ended only gets its Apply row settled, and one cut short
+        `job_store.MAX_ATTEMPTS` times is failed.
         """
         self._stopping.clear()
         waiting: list[job_types.Job] = []
@@ -206,36 +214,39 @@ class JobQueue:
         3.7+) already reflects submission order without a separate tracking list —
         `job_id` is a fresh uuid every call, so no key is ever reinserted out of order.
         """
-        excess = len(self._jobs) - self._MAX_RETAINED_JOBS
+        mine = {jid: job for jid, job in self._jobs.items() if _mine(job)}
+        excess = len(mine) - self._MAX_RETAINED_JOBS
         if excess <= 0:
             return
         terminal_ids = [
-            jid for jid, job in self._jobs.items() if job.status in ("succeeded", "failed")
+            jid for jid, job in mine.items() if job.status in ("succeeded", "failed")
         ]
         for jid in terminal_ids[:excess]:
             del self._jobs[jid]
 
     def get(self, job_id: str) -> job_types.Job | None:
         """Look up a job by id, or None if it was never submitted."""
-        return self._jobs.get(job_id)
+        job = self._jobs.get(job_id)
+        return job if job is not None and _mine(job) else None
 
     def iter_jobs(self) -> list[job_types.Job]:
         """Snapshot of every retained in-memory job (for history overlay)."""
         with self._lock:
-            return list(self._jobs.values())
+            return [job for job in self._jobs.values() if _mine(job)]
 
     def queue_position(self, job_id: str) -> int:
         """1-based position among still-waiting jobs, or 0 if already running/done."""
         with self._lock:
-            try:
-                return self._order.index(job_id) + 1
-            except ValueError:
+            if self.get(job_id) is None or job_id not in self._order:
                 return 0
+            return self._order.index(job_id) + 1
 
     def busy(self) -> bool:
         """True when any job is queued or running (template must not swap mid-run)."""
         with self._lock:
-            return any(j.status in ("queued", "running") for j in self._jobs.values())
+            return any(
+                j.status in ("queued", "running") for j in self._jobs.values() if _mine(j)
+            )
 
     def cancel(self, job_id: str) -> job_types.Job | None:
         """Request cancellation of a queued or running job.
@@ -248,7 +259,7 @@ class JobQueue:
         `None` (nothing to cancel) if the job doesn't exist or is already terminal.
         """
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self.get(job_id)
             if job is None:
                 return None
             if job.status == "queued":
@@ -274,13 +285,13 @@ class JobQueue:
         Returns ``None`` on success, or a short reason when the run cannot be removed.
         """
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self.get(job_id)
             if job is not None and job.status in ("queued", "running"):
                 return "still active"
-            if job_id in self._jobs:
+            if job is not None:
                 del self._jobs[job_id]
-            if job_id in self._order:
-                self._order.remove(job_id)
+                if job_id in self._order:
+                    self._order.remove(job_id)
 
         output_dir = (
             config.workspace_paths(job.workspace_id)["OUTPUT_DIR"]
@@ -330,7 +341,12 @@ class JobQueue:
         return self._active < self._jobs[self._order[0]].settings.max_concurrent_jobs
 
     def _run_job(self, job: job_types.Job) -> None:
-        """Finish one dispatched job and release its queue slot."""
+        """Finish one dispatched job, as the person who asked for it, and release its
+        queue slot."""
+        with config.as_person(job.person):
+            self._run_to_end(job)
+
+    def _run_to_end(self, job: job_types.Job) -> None:
         try:
             job.attempts += 1
             job_store.save(job)
@@ -392,7 +408,7 @@ class JobQueue:
         job_tailor_run._TailorJobRun(job).run()
 
 
-#: Process-wide queue. One instance is enough for a single-user tool.
+#: Process-wide queue, shared by everyone on a server.
 queue_singleton = JobQueue()
 
 

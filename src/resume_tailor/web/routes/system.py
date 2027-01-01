@@ -285,7 +285,7 @@ def reset_data(body: ResetRequest) -> dict[str, Any]:
             trash = data_transfer.reset_workspace(workspace_id)
         except data_transfer.TransferError as exc:
             raise HTTPException(409, str(exc)) from exc
-        apply_store._cache = None
+        apply_store._cache.pop(config.person_or_none(), None)
         apply_store._imported.clear()
         config.set_active_workspace(workspace_id, create_dirs=True)
         libraries.reload()

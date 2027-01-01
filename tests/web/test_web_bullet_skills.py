@@ -125,7 +125,9 @@ def test_wait_idle_returns_once_the_refresh_in_flight_finishes(tmp_path, monkeyp
 
     monkeypatch.setattr(tag_infer, "ensure", slow)
     with skill_refresh._LOCK:
-        skill_refresh._pending = skill_refresh._Job(None, synthetic_resume(), ("ollama", None, None))
+        skill_refresh._pending[None] = skill_refresh._Job(
+            None, synthetic_resume(), ("ollama", None, None)
+        )
     worker = threading.Thread(target=skill_refresh._worker, daemon=True)
     worker.start()
     try:

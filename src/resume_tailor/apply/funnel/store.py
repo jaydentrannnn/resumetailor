@@ -83,9 +83,10 @@ _LOCK = threading.RLock()
 _TABLE = "applications"
 _JSON_MARKER = "json_import:applications"
 
-#: (database path, table generation, parsed rows) of the last read or write. The rows
-#: are private: callers only ever get `_checkout` copies, so they are never mutated.
-_cache: tuple[Path, int, dict[str, store_models.Application]] | None = None
+#: Each person's (database path, table generation, parsed rows) of their last read or
+#: write. The rows are private: callers only ever get `_checkout` copies, so they are
+#: never mutated. The key is None on a desktop.
+_cache: dict[str | None, tuple[Path, int, dict[str, store_models.Application]]] = {}
 #: Databases whose JSON import is settled, so `_db` can skip the check.
 _imported: set[Path] = set()
 #: Databases `_repair_stranded` has checked in this process.
@@ -151,17 +152,17 @@ def _snapshot() -> dict[str, store_models.Application]:
     Re-parses only when the table's change counter moved since the last read or write,
     which turns `get()` on a large registry into one small query.
     """
-    global _cache
     conn = _db()
     db_file = _db_file()
     gen = db.generation(conn, _TABLE)
-    if _cache is not None and _cache[0] == db_file and _cache[1] == gen:
-        return _cache[2]
+    cached = _cache.get(config.person_or_none())
+    if cached is not None and cached[0] == db_file and cached[1] == gen:
+        return cached[2]
     rows = {
         key: store_models.Application.model_validate_json(doc)
         for key, doc in conn.execute("SELECT key, doc FROM applications ORDER BY rowid")
     }
-    _cache = (db_file, gen, rows)
+    _cache[config.person_or_none()] = (db_file, gen, rows)
     return rows
 
 
@@ -280,7 +281,6 @@ def _write(rows: dict[str, store_models.Application]) -> None:
     Writes only the rows that are not the very objects already stored, so an `upsert`
     that took its dict from `_snapshot` rewrites one row, not the table.
     """
-    global _cache
     with _txn() as conn:
         current = _snapshot()
         for key in current.keys() - rows.keys():
@@ -289,7 +289,7 @@ def _write(rows: dict[str, store_models.Application]) -> None:
             if current.get(key) is not app:
                 _put(conn, key, app)
         gen = db.bump(conn, _TABLE)
-        _cache = (_db_file(), gen, rows)
+        _cache[config.person_or_none()] = (_db_file(), gen, rows)
 
 
 def build_index(apps: dict[str, store_models.Application] | None = None) -> store_models.Index:
