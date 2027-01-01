@@ -21,8 +21,8 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    # The desktop startup message contains a sign-in URL. Keep it out of Docker logs.
-    command: [sh, -c, "exec uvicorn resume_tailor.web.app:app --host 0.0.0.0 --port 8080 --no-access-log >/dev/null"]
+    # A sign-in link carries its token in the address, so requests are not logged.
+    command: [uvicorn, "resume_tailor.web.app:app", --host, 0.0.0.0, --port, "8080", --no-access-log]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 10s
@@ -46,7 +46,6 @@ services:
       - /srv/resumetailor/app/templates:/app/templates
       - /srv/resumetailor/app/output:/app/output
       - /srv/resumetailor/app/cache:/app/cache
-      - ./connect.html:/app/frontend/dist/connect.html:ro
     networks: [private]
 networks:
   private:

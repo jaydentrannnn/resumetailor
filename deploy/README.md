@@ -5,8 +5,7 @@ postings, tailors resumes and reads job mail. Your laptop still fills in the
 forms, because you check each one before you send it.
 
 The PC runs Windows. Windows runs Ubuntu in a virtual machine (VM). Ubuntu runs
-ResumeTailor in a container. The guide is for one person, the owner. Accounts for
-other people come later.
+ResumeTailor in a container. Each person who uses it has an account.
 
 Words in capital letters, like `YOUR-NAME`, are placeholders. Type your own value.
 The address `machine.network.ts.net` is a placeholder too.
@@ -244,18 +243,22 @@ Tailscale is a private network for your own devices.
    sudo bash deploy/setup.sh machine.network.ts.net
    ```
 
-   The first time takes several minutes. At the end you should see one long line that
-   starts with `rtlink1.` This is your connection code.
-2. Save the code in a password manager. It opens your app, like a password. Do not
-   put it in a chat or a screenshot.
+   The first time takes several minutes. At the end you should see `The app is
+   running`. Nobody has an account yet.
+2. Make your own account. You can use any name.
 
-You can run the same command again at any time. It shows the same code. It never
-changes your token, your key or your files.
+   ```bash
+   sudo bash deploy/accounts.sh add "YOUR NAME" --admin
+   ```
+
+   You should see `Added` and your name.
+
+You can run the setup again at any time. It never changes your key, your accounts or
+your files.
 
 ## 7. Copy your own data to the server
 
-Skip this part if you want to start with an empty app. Do it before you use the
-server, because the copy replaces the files there. The server must have the same
+Skip this part if you want to start with an empty account. The server must have the same
 version as the laptop app, or a newer one.
 
 1. On the laptop, close ResumeTailor completely.
@@ -269,43 +272,18 @@ version as the laptop app, or a newer one.
    ```
 
    You should see `rt-copy.tgz` and `100%`.
-3. In Ubuntu, stop the app. Move its new, empty folders away.
+3. In Ubuntu, put the files into your account. They replace what the account holds now.
 
    ```bash
    cd /opt/resumetailor
-   sudo docker compose -f deploy/compose.yaml stop
-   sudo mkdir /srv/resumetailor/before-copy
-   sudo mv /srv/resumetailor/app/data /srv/resumetailor/app/templates /srv/resumetailor/app/output /srv/resumetailor/before-copy/
+   sudo bash deploy/import.sh "YOUR NAME" ~/rt-copy.tgz
    ```
 
-   If `mkdir` says **File exists**, you did this step before. Stop and check what is
-   in that folder.
-4. Unpack your files.
-
-   ```bash
-   sudo tar -xzf ~/rt-copy.tgz -C /srv/resumetailor/app --no-same-owner
-   sudo chown -R 1000:1000 /srv/resumetailor/app/data /srv/resumetailor/app/templates /srv/resumetailor/app/output
-   sudo ls /srv/resumetailor/app
-   ```
-
-   You should see `data`, `templates` and `output` again.
-5. Repair the file paths. Your applications remember Windows paths like `C:\Users`.
-
-   ```bash
-   sudo docker compose -f deploy/compose.yaml run --rm app python -m resume_tailor.content.stored_paths
-   ```
-
-   You should see each profile and how many file paths changed.
-6. Measure your template again. The server makes PDFs with LibreOffice. The laptop
-   uses Word. This takes a few minutes.
-
-   ```bash
-   sudo docker compose -f deploy/compose.yaml run --rm app python scripts/calibrate.py
-   ```
-
-   You should see the results and no error.
-7. Start the app with the setup command from part 6. You should see the same code.
-8. Delete the packed copies. They hold your personal data. Type this in Ubuntu:
+   The script stops the app. It repairs the file paths, because your applications
+   remember Windows paths like `C:\Users`. It measures your template again, because the
+   server makes PDFs with LibreOffice and the laptop uses Word. This takes a few
+   minutes. At the end you should see `Done`.
+4. Delete the packed copies. They hold your personal data. Type this in Ubuntu:
 
    ```bash
    rm ~/rt-copy.tgz
@@ -317,25 +295,55 @@ version as the laptop app, or a newer one.
    Remove-Item "$HOME\rt-copy.tgz"
    ```
 
-9. After a week without problems, delete the old empty folders in Ubuntu.
+5. The script keeps what the account held before. After a week without problems, delete
+   it in Ubuntu.
 
    ```bash
-   sudo rm -r /srv/resumetailor/before-copy
+   sudo rm -r /srv/resumetailor/before-import
    ```
 
-## 8. Connect the laptop
+## 8. Sign in and connect the laptop
 
-1. On the laptop, open `https://machine.network.ts.net/connect.html` in a browser.
-   Paste the code. Select **Sign in**. You should see ResumeTailor on the server.
-2. On the server page, open **Settings**. Choose an **Ollama** model and save your own
-   Ollama key. The server uses `https://ollama.com`.
+1. Make a sign-in link.
+
+   ```bash
+   sudo bash deploy/accounts.sh link "YOUR NAME"
+   ```
+
+   You should see an address. It works once, for one hour. Open it in a browser on the
+   laptop. You should see ResumeTailor on the server. The browser stays signed in for
+   30 days. Then make a new link.
+2. On the server page, open **Settings**. Choose an AI model and save your own key for it.
 3. Enter the password of your job mail again too. Passwords did not come with your
    files.
 4. Tailor one resume on the server page. Open the PDF and check it.
-5. In the laptop app, open **Settings > Home server**. Paste the code and connect.
+5. Make the connection code for the laptop app.
+
+   ```bash
+   sudo bash deploy/accounts.sh code "YOUR NAME"
+   ```
+
+   You should see one long line that starts with `rtlink1.` It opens your account, like
+   a password. Do not put it in a chat or a screenshot. You do not need to save it. A
+   new code replaces the old one.
+6. In the laptop app, open **Settings > Home server**. Paste the code and connect.
    You should see that the laptop is connected.
-6. Restart the PC. Do not sign in to Windows. Wait five minutes. The laptop should
+7. Restart the PC. Do not sign in to Windows. Wait five minutes. The laptop should
    connect again.
+
+### Accounts
+
+Each person has their own account. Nobody can see another person's resumes,
+applications, keys or mail. These commands manage the accounts:
+
+| Command | What it does |
+|---|---|
+| `sudo bash deploy/accounts.sh list` | Shows everyone |
+| `sudo bash deploy/accounts.sh pause "NAME"` | Stops sign-ins and new work |
+| `sudo bash deploy/accounts.sh resume "NAME"` | Allows them again |
+| `sudo bash deploy/accounts.sh sign-out "NAME"` | Ends every sign-in, the laptop's too |
+
+Do not invite other people yet. An admin page, limits and a sign-in by email come first.
 
 ## 9. Back up every night
 
@@ -375,8 +383,8 @@ steps use a USB disk. Keep it plugged in. The VM may not start without it.
    You should see `/dev/sdb`. A network share works too. Mount it at the same folder.
 5. Make a long random password in your password manager. **Keep a copy that is not on
    this PC**, for example on your phone and on paper. Without this password nobody can
-   open the backups. The backup holds the app's token and key, so you need no other
-   password to restore.
+   open the backups. The backup holds the app's key, so you need no other password to
+   restore.
 6. Save the password in Ubuntu. Paste it when it asks. You do not see it.
 
    ```bash
@@ -463,12 +471,11 @@ Do this once now. Then you know that your backup opens.
    sudo mv -T -n /srv/restored/app /srv/resumetailor/app
    ```
 
-6. Run the setup command from part 6. You should see your connection code. If the
-   address of the server changed, paste the new code in the laptop app.
+6. Run the setup command from part 6. You should see your accounts. If the address of the
+   server changed, make a new code and paste it in the laptop app (part 8).
 
-The file `/srv/resumetailor/app/secrets` holds two values: the token in your connection
-code, and the key that opens your saved passwords. Only root can read it. It is in every
-backup.
+The file `/srv/resumetailor/app/secrets` holds the key that opens the saved passwords.
+Only root can read it. It is in every backup.
 
 ## 11. Update
 
@@ -544,4 +551,4 @@ Start at the top of the list. Stop when it works again.
 
    Most often the backup disk is missing. `findmnt /mnt/rt-backup` should show it.
 
-Before you show a message to someone else, remove your connection code and your address.
+Before you show a message to someone else, remove links, codes and your address.

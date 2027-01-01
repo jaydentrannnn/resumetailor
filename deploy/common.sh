@@ -35,10 +35,14 @@ compose() {
     docker compose -f "$deploy/compose.yaml" "$@"
 }
 
+# The accounts command inside the running app (`python -m resume_tailor.accounts`).
+accounts() {
+    compose exec -T app python -m resume_tailor.accounts "$@"
+}
+
 start_app() {
-    # A missing token would leave the app open. A new key could not read saved passwords.
-    if ! grep -Eq '^RESUME_TAILOR_TOKEN=[0-9a-f]{64}$' "$app/secrets" ||
-        ! grep -Eq '^RESUME_TAILOR_SECRET_KEY=[a-zA-Z0-9_-]{43}=$' "$app/secrets"; then
+    # A new key could not read the passwords that are saved.
+    if ! grep -Eq '^RESUME_TAILOR_SECRET_KEY=[a-zA-Z0-9_-]{43}=$' "$app/secrets"; then
         echo "Missing or damaged secrets. Restore the backup." >&2
         return 1
     fi

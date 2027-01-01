@@ -50,7 +50,7 @@ def test_server_compose():
         f"/srv/resumetailor/app/{name}:/app/{name}"
         for name in ("data", "templates", "output", "cache")
     ]
-    assert "--no-access-log" in app["command"][-1] and ">/dev/null" in app["command"][-1]
+    assert "--no-access-log" in app["command"]  # a sign-in link has its token in the address
 
 
 def test_firewall_precedes_docker():
@@ -100,7 +100,7 @@ def test_bad_addresses_refused():
 
 
 def test_setup_keeps_existing_secrets():
-    """The only place that writes the token and key is behind "no app folder yet"."""
+    """The only place that writes the key is behind "no app folder yet"."""
     script = (DEPLOY / "setup.sh").read_text()
     guarded = script.split("if [[ ! -e $app ]]; then")[1].split("\nfi\n")[0]
     assert script.count("RESUME_TAILOR_SECRET_KEY=") == 1
