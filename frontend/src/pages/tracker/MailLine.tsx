@@ -10,11 +10,27 @@ const SETTINGS = "/settings?tab=email";
 
 /**
  * The line over the board saying when job email was last read: the app's own mailbox
- * check when one is set up (with Check now), else how to ask Claude Desktop.
+ * check when one is set up (with Check now), else how to ask Claude Desktop. With a home
+ * server linked, where the answers are.
  */
 export function MailLine() {
   const { board, busy, checkEmail } = useTracker();
   const mail = board?.mail;
+  if (mail?.home_server) {
+    return (
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted">
+        Your home server reads your job email. Interviews and answers show there.
+        <a
+          className="rt-link"
+          href={`${mail.home_server}/tracker`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open its Tracker
+        </a>
+      </p>
+    );
+  }
   if (mail?.configured) {
     return (
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted">

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from resume_tailor.apply.funnel import fit_rows, mail_inbox, mail_sync, tracker
 from resume_tailor.apply.funnel import store as apply_store
+from resume_tailor.link import settings as link_settings
 
 from .mail_updates import ProposalView, _view
 
@@ -36,6 +37,8 @@ class MailStatus(BaseModel):
     running: bool = False
     #: Hours between automatic checks; 0 checks only on request.
     every_hours: int = 0
+    #: The linked home server's address: it reads the mail and has the answers.
+    home_server: str = ""
 
 
 class TrackerBoard(BaseModel):
@@ -89,6 +92,7 @@ def get_board() -> TrackerBoard:
         username=settings.imap.username if settings.imap else "",
         last_checked=settings.last_checked, last_error=settings.last_error,
         running=mail_sync.running(), every_hours=settings.every_hours,
+        home_server=home.url if (home := link_settings.active()) else "",
     )
     return TrackerBoard(cards=cards, unmatched=unmatched, counts=counts,
                         last_synced=mail_inbox.load().last_synced,

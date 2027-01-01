@@ -40,6 +40,8 @@ export type TrackerMailStatus = {
   running: boolean;
   /** Hours between automatic checks; 0 checks only on request. */
   every_hours?: number;
+  /** The linked home server's address: it reads the mail and has the answers. */
+  home_server?: string;
 };
 
 export type TrackerBoard = {

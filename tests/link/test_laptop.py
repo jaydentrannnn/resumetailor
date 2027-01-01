@@ -434,6 +434,7 @@ def test_linked_prepare_and_manual_checks(linked, monkeypatch):
     for url in ["/api/applications/daily-run", "/api/mail/account/check"]:
         reply = client.post(url)
         assert reply.status_code == 409 and "home server" in reply.json()["detail"]
+    assert client.get("/api/tracker").json()["mail"]["home_server"] == linked.connection.url
     calls = []
     monkeypatch.setattr(mail_sync, "due", lambda *_: True)
     monkeypatch.setattr(mail_sync, "run", lambda: calls.append("mail"))

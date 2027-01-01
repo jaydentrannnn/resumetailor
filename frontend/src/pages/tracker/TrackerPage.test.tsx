@@ -315,4 +315,17 @@ describe("TrackerPage", () => {
     expect(alert.textContent).toContain("refused");
     expect(within(alert).getByRole("link", { name: "Email settings" })).toBeTruthy();
   });
+
+  it("points to the home server for answers when one is linked", async () => {
+    const mail = { configured: true, username: "", last_checked: "", last_error: "" };
+    api.getTrackerBoard.mockResolvedValue(
+      board([card({})], [], {
+        mail: { ...mail, running: false, home_server: "https://home.example" },
+      }),
+    );
+    renderPage();
+    const link = await screen.findByRole("link", { name: "Open its Tracker" });
+    expect(link.getAttribute("href")).toBe("https://home.example/tracker");
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+  });
 });
