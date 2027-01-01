@@ -1198,3 +1198,19 @@ Replaces the design in "Work survives a restart": the server is **one app**, lat
 Checked with a server in Docker and a separate laptop copy, throwaway data, fake model: 255 routes with four wrong tokens each answer 401 (only the health check and the extension's pairing are open); capture, tailor, receive, fill a local form up to review, mark submitted, undo; the laptop killed right after Prepare and while receiving; the server killed while tailoring; a submit made while the server was off. Nothing was lost or doubled. A backup of a killed server restored into an empty folder and opened with the same rows and PDF.
 
 Not checked: Hyper-V, Ubuntu itself, systemd, Tailscale, a real AI key on the server, the packaged desktop app. Open: a request that works for over 100 s (Tune page fit) would be cut off behind Cloudflare; an import over 512 MB may not fit in the container's `/tmp`.
+
+## Accounts on the home server: everyone's data apart (2027-01-01)
+
+Stage 1 of "one app with accounts". Several people share one process, so the question for every file, lock and cache was whose it is. No new pages yet; the owner adds people from the terminal.
+
+- **The folder is the boundary, and it comes from one place.** `config`'s four roots stopped being constants: on a server `config.DATA_ROOT` is `<root>/people/<id>/` for the person bound now. Every path in the app is built from the roots, so 255 routes became private without being touched one by one. The alternative, a person argument on every function, would have been hundreds of edits with one forgotten one being a leak.
+- **Nobody bound is an error, not a default.** A plain thread starts without a person, and about ten places started one. With a fallback to some default person each would have worked and been wrong. `config.carry_person` passes on only the person, never the run or a pinned model.
+- **Ids are not enough.** The same posting has the same row id for everyone, and everyone's first profile is `default`. Live state keyed by those (`fit_rows`, `cover_on_demand`, `daily_progress`) is now per person (`infra/per_person.py`).
+- **One job queue, not one each,** because Stage 2 has to share out the turns. Lookups answer for the current person, so another person's job does not exist rather than being refused.
+- **Sign-ins:** a laptop code works only as the header and a browser session only as the cookie, so neither stands in for the other. The shared `RESUME_TAILOR_TOKEN` and `deploy/connect.html` are gone from the server.
+- **Templates ran code.** docxtpl renders a .docx as a Jinja template, and plain Jinja reaches Python from any tag. The sandboxed environment closes that on the desktop too, where a template from a stranger was the same risk.
+- **LibreOffice follows links inside a Word file** with the app's own rights, so on a server it gets a copy with only Word's own parts and no pointers outside (`document/safe_docx.py`). .doc, .odt and .rtf cannot be cleaned that way and are refused until LibreOffice has its own container (Stage 2). The bundled templates give pixel-identical PDFs with and without the cleaning.
+- **Stored paths:** an imported profile is data somebody else wrote. Paths in it are dropped unless they are inside the person's own folders.
+- **`accounts/fence.py`** (a Python audit hook) refuses any other file under the storage folders. It is a net for a mistake nobody has found, not the boundary: C libraries and other programs are not seen by it. Cost: one `realpath` per opened file, on servers only.
+
+Checked on a Linux container with the fake model: three people tailoring at once, the server killed halfway and started again; each job finished for its owner, and nobody's words were in another's folders or in the log. Known limits for later stages: custom model addresses are still allowed, a template with a huge loop can keep one processor busy, and a page-fit measurement over 100 s would be cut off behind Cloudflare.
