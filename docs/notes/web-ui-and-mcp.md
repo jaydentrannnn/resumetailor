@@ -1177,3 +1177,24 @@ First stage of moving the app to an always-on home server (one container per per
 - Exports leave `tailor_queue/` out and imports ignore it: an import must never start AI runs.
 
 Checked on a real server with a throwaway data folder and the fake model: three jobs, killed during the first, each finished once with its PDF; the same after a normal shutdown; and a Prepare of four postings killed halfway ended with four rows Ready and four runs.
+
+## Home server and linked laptop (2027-01-01)
+
+Replaces the design in "Work survives a restart": the server is **one app**, later with accounts, not one container per person. Reasons: one thing to update, back up and watch, and less memory. The price is that only our own code will keep two people apart, so nobody but the owner gets the token before accounts exist.
+
+- **Two full copies, not a thin client.** The laptop keeps its own data and works alone when the server is off. Rows carry `link` (`LinkState`): `server_id`, `run_id`, how much of the timeline was sent, and on the server `taken_at`, `received`, `followed`, `wanted`.
+- **Timeline entries are the message.** Each status change has an id, applied once, so a batch sent again after a lost answer changes nothing. This made every "killed halfway" case the same case.
+- **The server is the judge.** A row's own changes go up first; only then does the laptop take the server's status. That is why equal ranks (interview, rejected) may follow the server without a flip-flop.
+- **Applications from any source go up once they were sent**, because the server reads the mail and has to know them. Rows that are only ready do not: the server would tailor them again and its run would replace the student's.
+- **A Prepare the server cannot start yet is kept** (`link.wanted`) and started by the scheduler, so the laptop may close at once.
+- **`store.add`/`store.restore`:** a cancelled Prepare used to put back a copy of the row from before it, which dropped sent copies and mail answers recorded meanwhile. `restore` now keeps them.
+- **Bundles are checked twice:** names before unpacking (no paths, no reserved names, no links), hashes after. `run.json` leaves without the server's folder names.
+- **First sync of 5,800 rows** took over 3 minutes because each row was one write over the whole table; `store.update_many` makes it one write per batch, about 4 s.
+- **Backup:** restic, not age: retention, deduplication and its own check. The container is paused while its files are copied, so the database and its WAL belong together; the copy is opened and checked before it is encrypted.
+- **Firewall:** an own nftables table loaded by Docker's service before Docker starts. If the rules do not load, Docker does not start. Without them the app, which opens pages from the internet, could reach the home network.
+- **Memory** with the fake model: 90 MB idle, 360 MB with 8 jobs at once; the limit is 2 GB. Real model answers were not measured.
+- Old `applicant_profile.*.json` backups can hold a Workday password in plain text (seen in ones from September 2026), so the guide's copy command leaves them out.
+
+Checked with a server in Docker and a separate laptop copy, throwaway data, fake model: 255 routes with four wrong tokens each answer 401 (only the health check and the extension's pairing are open); capture, tailor, receive, fill a local form up to review, mark submitted, undo; the laptop killed right after Prepare and while receiving; the server killed while tailoring; a submit made while the server was off. Nothing was lost or doubled. A backup of a killed server restored into an empty folder and opened with the same rows and PDF.
+
+Not checked: Hyper-V, Ubuntu itself, systemd, Tailscale, a real AI key on the server, the packaged desktop app. Open: a request that works for over 100 s (Tune page fit) would be cut off behind Cloudflare; an import over 512 MB may not fit in the container's `/tmp`.

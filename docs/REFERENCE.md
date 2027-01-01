@@ -190,6 +190,38 @@ for testing (the plugin still rejects plain `http://` unless the build sets
 `docs/notes/web-ui-and-mcp.md` "Desktop packaging". Owner walkthrough (build, install,
 update, move data): `docs/GUIDE.md`.
 
+### Home server (`link/`, `deploy/`)
+
+`RESUME_TAILOR_ROLE=server` turns a copy into a home server (`config.is_server()`): it finds
+postings, tailors and reads job mail. Forms are filled in the laptop app. One app, one
+container, one person: **anyone with the token sees everything**, until accounts exist.
+
+- **On a server** everything that needs a browser is refused (`browser.LAPTOP_ONLY`), a
+  Workday password is never stored (an old one is removed from `applicant_profile.json` when
+  it is read), and the pages hide Fill, the browser, Google sign-in and local models. A row
+  the laptop took (`store.taken`) is skipped by automatic work.
+- **On a linked laptop** Prepare goes to the server (`operations.start`), the nightly search
+  and the mail check are off, and everything else stays. Settings › Home server takes the
+  connection code (`link/settings.py`, token in the secret store). The Tailor page still
+  tailors on the laptop.
+- **One pass** (every 60 s, up to 15 min apart while the server cannot be reached):
+  link rows both sides already have (once per start or connect), send results, send postings
+  (captures, and anything sent, whatever its source), check how the server sees each open or
+  sent row, receive ready applications. A problem with one application is noted on that row
+  and never ends the pass.
+- **Which status wins:** employer's answer, then sent, then maybe sent, then skipped; of two
+  answers the later one. The laptop's own undo counts as a correction, unless the employer
+  has answered. Interviews and other events from mail stay in the server's Tracker; the
+  laptop's Tracker links to it.
+- **Token:** `web/security.py` is the only place that compares it. `deploy/connect.html`
+  signs a browser in without putting it in an address.
+- **MCP:** the tools use `RESUME_TAILOR_API`, else the linked server, else this app. The
+  routes in `mcp_server/client.py` `_LAPTOP_ROUTES` always use the laptop.
+- **Fonts:** Calibri and Cambria become Carlito and Caladea in the image, with the same
+  widths. A template with another missing font gets a warning (`system_fonts.template_warning`).
+- **Moving data:** copy the folders, then `python -m resume_tailor.content.stored_paths` and
+  `scripts/calibrate.py`. The full steps, backup and restore are in `deploy/README.md`.
+
 ---
 
 ## 3. Application automation

@@ -201,6 +201,13 @@ First time (or after a template/font change), calibrate fit constants inside the
 docker compose run --rm app python scripts/calibrate.py
 ```
 
+The app in the container runs as user 1000. On Linux, folders made by an older image belong to
+root; change that once: `sudo chown -R 1000:1000 data templates output`. Docker Desktop needs
+nothing.
+
+To run ResumeTailor on a small PC at home all day, with your laptop filling the forms, follow
+[deploy/README.md](deploy/README.md).
+
 The container uses LibreOffice for PDF measurement. Host Ollama / LM Studio are reachable via `host.docker.internal` (already set in `docker-compose.yml`).
 
 ## Automation (Apply page)

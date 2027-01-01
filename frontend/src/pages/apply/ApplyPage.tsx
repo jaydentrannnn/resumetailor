@@ -159,7 +159,9 @@ export function ApplyPage() {
       ))}
       {/* Before applying is set up and before anything is found, the empty state's
           "Set up applying" already says this; the list of blanks waits for a posting. */}
-      {(applyDone !== false || anyPosting) && <ProfileGapsNotice gaps={profileGaps} />}
+      {!config?.server && (applyDone !== false || anyPosting) && (
+        <ProfileGapsNotice gaps={profileGaps} />
+      )}
       {!config?.server && !browserUsable && readyCount > 0 && (
         <AttentionRow
           label="Browser"

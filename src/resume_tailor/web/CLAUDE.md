@@ -66,6 +66,7 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   `mail_account` (the IMAP account the app checks: write-only password, test, check now),
   `mail_messages` (saved job email: search and read; the live mailbox list; action items with done/reopen),
   `home_server` (laptop connection and sync controls, with `link/client_side` owning the timer),
+  `link` (what a linked laptop calls; 404 unless `config.is_server()`),
   `agent_connect` (Settings › AI agents: MCP config per client, the agent kit zip),
   `tracker` (the Tracker board: moves and undo on Done rows), `pay` (an application's posted pay and pay for similar
   roles; imported pay data), `company_research` (facts quoted from pages about an

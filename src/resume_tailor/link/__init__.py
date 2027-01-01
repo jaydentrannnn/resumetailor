@@ -9,7 +9,9 @@ call; the server never connects to a laptop.
 - `models`: what goes over the wire, and the rules both sides share.
 - `settings`: the laptop's saved connection and the code that sets it up.
 - `server_side`: what the server's routes (`web/routes/link.py`) do.
-- `client_side`: the laptop's sync loop.
+- `server_results`: what happened on the laptop, applied to the server's rows.
+- `client_side`: the laptop's sync loop and its state; `exchange`: the steps of one pass;
+  `bundles`: unpacking a ready application safely; `remote`: the HTTP calls.
 
 No LLM calls and no passwords: the applicant profile, saved answers and site logins stay
 on the laptop.
