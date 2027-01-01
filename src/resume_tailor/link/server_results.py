@@ -70,6 +70,8 @@ def _apply(row: store_models.Application, result: models.ResultUp) -> None:
         _follow(row, change, result.run_id, corrects=row.status == link.other_status)
         link.received.append(change.change_id)
         link.other_status = change.status
+    if row.status in store_models.TERMINAL_STATUSES:
+        link.wanted = ""
     row.link = link
 
 

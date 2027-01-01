@@ -425,16 +425,49 @@ def test_a_finished_resume_is_made_again_only_when_asked(client, prepared):
     assert prepared == [(["a"], True)]
 
 
-def test_a_server_too_busy_to_start_says_so(client, monkeypatch):
+def test_a_prepare_asked_while_the_server_is_busy_starts_later(client, monkeypatch):
     def busy(request):
         raise RuntimeError("Another Apply workflow is already running")
 
     monkeypatch.setattr(operations, "start", busy)
-    wanted, tracked = _post(
-        client, _posting(prepare=True), _posting("ext-2", row={"canonical_key": "greenhouse:acme:2"}),
+    again, tracked = _post(
+        client, _posting(prepare=True, force=True),
+        _posting("ext-2", row={"canonical_key": "greenhouse:acme:2"}),
     )
-    assert "already running" in wanted["error"] and wanted["server_id"] == "ext-1"
-    assert tracked["error"] == ""
+    assert (again["error"], tracked["error"]) == ("", "")
+
+    started = []
+    monkeypatch.setattr(
+        operations, "start", lambda r: started.append((r.application_ids, r.force_prepare))
+    )
+    server_side.start_wanted()
+    server_side.start_wanted()
+    assert started == [(["ext-1"], True)]  # once, and only the one that asked
+
+
+def test_a_row_finished_on_the_laptop_is_not_prepared_later(client, monkeypatch, prepared):
+    monkeypatch.setattr(operations, "row_busy", lambda _id: True)
+    _post(client, _posting(prepare=True))
+    monkeypatch.setattr(operations, "row_busy", lambda _id: False)
+    _send(client, ("skipped", ""), server_id="ext-1")
+    server_side.start_wanted()
+    assert prepared == [] and store.get("ext-1").link.wanted == ""
+
+
+@pytest.mark.parametrize("server", [True, False])
+def test_only_a_servers_scheduler_starts_them(monkeypatch, server):
+    import threading
+
+    from resume_tailor.web import app as web_app
+
+    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server" if server else "")
+    calls = []
+    monkeypatch.setattr(server_side, "start_wanted", lambda: calls.append("wanted"))
+    monkeypatch.setattr(web_app, "_apply_scheduler_tick", lambda: calls.append("nightly"))
+    stop = threading.Event()
+    stop.set()
+    web_app._apply_scheduler_loop(stop)
+    assert calls == (["wanted", "nightly"] if server else ["nightly"])
 
 
 def test_a_posting_that_makes_no_sense_is_refused_alone(client, prepared):

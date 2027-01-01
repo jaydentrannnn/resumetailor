@@ -17,6 +17,7 @@ import ntpath
 import tempfile
 import zipfile
 from collections.abc import Iterator
+from itertools import batched
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -35,6 +36,8 @@ log = logging.getLogger(__name__)
 _LAPTOP_SETTLES = frozenset({"resume_quality_ack_required"})
 #: `run.json` report fields that name a file on this computer.
 _REPORT_PATHS = ("out_path", "calibration_source")
+#: Most rows one Prepare takes (`ApplyOperationRequest.application_ids`).
+_MAX_PREPARE = 500
 
 
 class CannotSend(RuntimeError):
@@ -180,9 +183,8 @@ def check(server_ids: list[str]) -> models.RowsResponse:
 
 
 def receive_postings(postings: list[models.PostingUp]) -> models.PostingsResponse:
-    """Track each posting, then start one Prepare for those that asked for it."""
+    """Track each posting, then start Prepare for those that asked for it."""
     results: dict[str, models.PostingResult] = {}
-    prepare: dict[bool, list[str]] = {False: [], True: []}
     for posting in postings:
         result = results[posting.laptop_id] = models.PostingResult(laptop_id=posting.laptop_id)
         try:
@@ -194,13 +196,7 @@ def receive_postings(postings: list[models.PostingUp]) -> models.PostingsRespons
             result.error = str(exc)
             continue
         result.server_id, result.status = app.source_job_id, app.status
-        if posting.prepare and _needs_prepare(app, posting.force):
-            prepare[posting.force].append(app.source_job_id)
-    for force, server_ids in prepare.items():
-        error = _start_prepare(server_ids, force)
-        for result in results.values():
-            if error and result.server_id in server_ids:
-                result.error = error
+    start_wanted()
     return models.PostingsResponse(results=list(results.values()))
 
 
@@ -212,6 +208,7 @@ def _track(posting: models.PostingUp) -> store_models.Application:
     text = jd_input.from_text(posting.jd_text, "laptop") if posting.jd_text.strip() else None
     existing = _find(sent)
     if existing is None:
+        _want(sent, posting)
         _add_jd(sent, text)
         store.set_status(sent, "jd_fetched" if text else "discovered", note="sent from the laptop")
         return store.upsert(sent)
@@ -228,8 +225,9 @@ def _track(posting: models.PostingUp) -> store_models.Application:
             app.capture_stub = False
         # Asking for a resume is a decision about this job: it undoes the server's own
         # screen-out, as Prepare after Restore does in the app.
-        if posting.prepare and app.archived_at:
+        if posting.prepare:
             app.archived_at = None
+            _want(app, posting)
 
     return store.update(existing.source_job_id, add)
 
@@ -250,29 +248,51 @@ def _add_jd(app: store_models.Application, text: jd_input.JdText | None) -> None
         daily_rows.save_jd(app, text.text, app.posting_guard or text.guard)
 
 
-def _needs_prepare(app: store_models.Application, force: bool) -> bool:
-    """False for a closed row, and for one whose finished resume `ready` offers anyway."""
-    if app.status in store_models.TERMINAL_STATUSES:
-        return False
-    return force or app.status != "ready" or not _sendable(app)
+def _want(app: store_models.Application, posting: models.PostingUp) -> None:
+    """Remember the Prepare the laptop asked for, until it starts: the laptop may be closed
+    by the time the server is free. A finished resume is offered by `ready` as it is."""
+    if not posting.prepare or (app.status == "ready" and not posting.force and _sendable(app)):
+        return
+    app.link = app.link or store_models.LinkState()
+    app.link.wanted = "force" if posting.force else "prepare"
 
 
-def _start_prepare(server_ids: list[str], force: bool) -> str:
-    """Start one Prepare; returns why it could not, or ""."""
-    waiting = [server_id for server_id in server_ids if not operations.row_busy(server_id)]
-    if not waiting:
-        return ""
+def start_wanted() -> None:
+    """Start the Prepares the laptop asked for. What cannot start now (the nightly run is
+    busy, the row is in another task) waits for the scheduler's next call."""
+    for wanted in ("prepare", "force"):
+        rows = [
+            app.source_job_id for app in store.rows_view().values()
+            if app.link and app.link.wanted == wanted and not app.archived_at
+            and app.status not in store_models.TERMINAL_STATUSES
+        ]
+        free = [server_id for server_id in rows if not operations.row_busy(server_id)]
+        for batch in batched(free, _MAX_PREPARE, strict=False):
+            if not _start_prepare(list(batch), force=wanted == "force"):
+                return
+            for server_id in batch:
+                store.update(server_id, _started)
+
+
+def _started(app: store_models.Application) -> None:
+    if app.link:
+        app.link.wanted = ""
+
+
+def _start_prepare(server_ids: list[str], *, force: bool) -> bool:
     saved = JobSettings.model_validate(workspace.load_settings()["defaults"]).apply
     try:
         operations.start(ApplyOperationRequest(
             action="prepare",
-            application_ids=waiting,
+            application_ids=server_ids,
             force_prepare=force,
             model_provider=saved.model_provider,
             model_name=saved.model_name,
             model_selection=saved.model_selection,
         ))
-    except (RuntimeError, ValueError) as exc:
-        log.info("could not start Prepare for the laptop: %s", exc)
-        return f"{str(exc).rstrip('.')}. Trying again soon."
-    return ""
+    except RuntimeError as exc:
+        log.info("the laptop's Prepare waits: %s", exc)
+        return False
+    except ValueError as exc:  # every row was closed or archived since: nothing to do
+        log.info("the laptop's Prepare was dropped: %s", exc)
+    return True

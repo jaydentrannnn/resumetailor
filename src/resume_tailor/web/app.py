@@ -30,6 +30,7 @@ from resume_tailor.apply.funnel import operations as apply_operations
 from resume_tailor.apply.funnel import scheduler as apply_scheduler
 from resume_tailor.content import data, data_transfer
 from resume_tailor.infra import appearance, fake_llm, housekeeping, logs, server_lock
+from resume_tailor.link import server_side
 from resume_tailor.web import (
     coverage_rescore,
     jobs,
@@ -80,9 +81,12 @@ def _apply_scheduler_tick() -> None:
 
 
 def _apply_scheduler_loop(stop: threading.Event) -> None:
-    """Tick at startup (catch-up), then every `apply_scheduler.TICK_SECONDS`."""
+    """Tick at startup (catch-up), then every `apply_scheduler.TICK_SECONDS`. A home server
+    first starts what its laptop asked for, so the nightly run never goes ahead of it."""
     while True:
         try:
+            if config.is_server():
+                server_side.start_wanted()
             _apply_scheduler_tick()
         except Exception:  # noqa: BLE001 - scheduler must never crash the process
             _log.exception("apply scheduler tick failed")

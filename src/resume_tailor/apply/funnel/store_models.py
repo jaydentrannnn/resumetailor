@@ -220,6 +220,9 @@ class LinkState(BaseModel):
     taken_at: str = ""
     #: Server: ids of the laptop's status changes already applied (`models.change_id`).
     received: list[str] = Field(default_factory=list)
+    #: Server: a Prepare the laptop asked for that has not started ("force": tailor again
+    #: even though a resume exists).
+    wanted: Literal["", "prepare", "force"] = ""
     #: Laptop: the server's `source_job_id` for this row ("" = the server lacks it).
     server_id: str = ""
     #: Laptop: when Prepare last asked the server to tailor this posting, and the error the
