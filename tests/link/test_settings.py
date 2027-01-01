@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import json
 
 import pytest
@@ -95,19 +94,12 @@ def test_only_the_profile_it_was_made_for_is_linked(connection, monkeypatch):
 
 def test_a_server_is_never_linked_to_another(connection, monkeypatch):
     settings.save(connection)
-    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server")
-    assert config.is_server() and not settings.linked()
+    with monkeypatch.context() as m:
+        m.setenv("RESUME_TAILOR_ROLE", "server")
+        assert config.is_server() and not settings.linked()
 
 
 def test_replacing_a_connection_drops_old_access_keys(connection):
     settings.save(connection)
     settings.save(settings.Connection("http://127.0.0.1:8000", "new", workspace_id="mine"))
     assert settings.load().headers() == {"X-RT-Token": "new"}
-
-
-def test_the_setup_command_reads_secrets_from_stdin(monkeypatch, capsys):
-    monkeypatch.setattr("sys.stdin", io.StringIO(f"{TOKEN}\nid\nsecret\n"))
-    assert settings.main(["https://a.example"]) == 0
-    assert settings.read_code(capsys.readouterr().out).headers()["CF-Access-Client-Id"] == "id"
-    monkeypatch.setattr("sys.stdin", io.StringIO(""))
-    assert settings.main(["https://a.example"]) == 1

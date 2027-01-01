@@ -14,6 +14,9 @@ Backends, chosen once per process (`backend()`):
 
 ``RESUME_TAILOR_SECRETS_BACKEND`` forces one of the three. Names are plain strings; the
 callers namespace them per profile (see `profile_name`).
+
+On a home server each person has their own file in their own folder, never the keychain,
+which is one for the whole computer.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from pathlib import Path
 from typing import Protocol
 
 from resume_tailor import config
+from resume_tailor.infra.per_person import PerPerson
 
 _log = logging.getLogger(__name__)
 
@@ -159,7 +163,13 @@ class _FileBackend:
                 self._write(values)
 
 
+def _server_backend() -> _Backend:
+    forced = os.environ.get("RESUME_TAILOR_SECRETS_BACKEND", "").strip().lower()
+    return _MemoryBackend() if forced == "memory" else _file_backend()
+
+
 _backend: _Backend | None = None
+_own: PerPerson[_Backend] = PerPerson(_server_backend)
 _backend_lock = threading.Lock()
 
 
@@ -191,8 +201,10 @@ def _choose() -> _Backend:
 
 
 def backend() -> _Backend:
-    """The process's secret backend, chosen on first use."""
+    """The process's secret backend, chosen on first use; on a server the person's own."""
     global _backend
+    if config.is_server():
+        return _own.get()
     with _backend_lock:
         if _backend is None:
             _backend = _choose()
@@ -201,9 +213,10 @@ def backend() -> _Backend:
 
 def reset_backend() -> None:
     """Forget the chosen backend (tests, or after changing the env override)."""
-    global _backend
+    global _backend, _own
     with _backend_lock:
         _backend = None
+        _own = PerPerson(_server_backend)
 
 
 def get(name: str) -> str | None:

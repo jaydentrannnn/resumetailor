@@ -25,7 +25,11 @@ _CONFIG_MODULE_NAMES = ("config", "resume_tailor.config")
 
 def _rebound_globals() -> set[str]:
     """Names served dynamically from the current run context."""
-    return set(config_mod._PATH_NAMES) | set(config_mod._CALIBRATION_NAMES)
+    return (
+        set(config_mod._PATH_NAMES)
+        | set(config_mod._CALIBRATION_NAMES)
+        | set(config_mod._ROOT_NAMES)
+    )
 
 
 def _first_party_python_files() -> list[Path]:

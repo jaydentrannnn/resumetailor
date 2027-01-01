@@ -21,12 +21,13 @@ _held: IO[bytes] | None = None
 
 
 def claim() -> bool:
-    """Whether this process is the one server of ``config.DATA_ROOT``."""
+    """Whether this process is the one server of the data folder."""
     global _held
     if _held is not None:
         return True
-    config.DATA_ROOT.mkdir(parents=True, exist_ok=True)
-    handle = (config.DATA_ROOT / FILENAME).open("a+b")
+    root = config.base_root("DATA_ROOT")
+    root.mkdir(parents=True, exist_ok=True)
+    handle = (root / FILENAME).open("a+b")
     try:
         if os.name == "nt":
             import msvcrt

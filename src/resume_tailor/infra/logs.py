@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from resume_tailor import config
+
 LOG_FILENAME = "app.log"
 _MAX_BYTES = 2 * 1024 * 1024
 _BACKUPS = 5
@@ -69,6 +71,7 @@ class RedactingFilter(logging.Filter):
         if record.exc_text:
             record.exc_text = redact(record.exc_text)
         record.run_id = _RUN_ID.get()
+        record.person = config.person_or_none()
         return True
 
 
@@ -83,6 +86,8 @@ class JsonLinesFormatter(logging.Formatter):
             "run_id": getattr(record, "run_id", ""),
             "message": record.getMessage(),
         }
+        if person := getattr(record, "person", None):  # a server's account, by its id
+            payload["person"] = person
         if record.exc_text:
             payload["traceback"] = record.exc_text
         return json.dumps(payload, ensure_ascii=False)

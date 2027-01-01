@@ -52,7 +52,7 @@ import atexit
 import os
 import shutil
 import tempfile
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 # Before any `resume_tailor` import: `config.OUTPUT_ROOT`/`CACHE_ROOT` are resolved at
@@ -76,7 +76,9 @@ os.environ["RESUME_TAILOR_BROWSER_LAUNCH"] = "off"
 
 import pytest  # noqa: E402
 
-from resume_tailor import app_settings, config, workspace  # noqa: E402
+from resume_tailor import accounts, app_settings, config, workspace  # noqa: E402
+from resume_tailor.accounts import acting  # noqa: E402
+from resume_tailor.accounts import store as account_store  # noqa: E402
 from resume_tailor.apply.forms import form_guards, submit_guard  # noqa: E402
 from resume_tailor.content import bullet_tags, libraries, style  # noqa: E402
 from resume_tailor.document import template_analyze, template_build  # noqa: E402
@@ -283,6 +285,34 @@ def _isolated_evidence(tmp_path, monkeypatch):
     from resume_tailor.content import evidence_store
 
     monkeypatch.setattr(evidence_store, "path", lambda: tmp_path / "evidence.json")
+
+
+@dataclass(frozen=True)
+class Account:
+    """One person on the `on_server` home server, and what their laptop app sends."""
+
+    id: str
+    headers: dict[str, str]
+
+
+@pytest.fixture
+def on_server(tmp_path, monkeypatch):
+    """Run this test on a home server, as one person with an account.
+
+    Ask for it before fixtures that patch `config` paths: patched earlier, they would
+    belong to the desktop and not to this person.
+    """
+    monkeypatch.setattr(config, "_ROOTS", {
+        name: tmp_path / "server" / name.split("_")[0].lower() for name in config._ROOT_NAMES
+    })
+    monkeypatch.setenv("RESUME_TAILOR_ROLE", "server")
+    person = account_store.add_person("Ann", "admin")
+    code = account_store.issue(person.id, "laptop")
+    with accounts.acting_as(person.id):
+        yield Account(person.id, {"X-RT-Token": code})
+    acting.forget(person.id)
+    # Before `monkeypatch` puts the patched paths back: they belong to the desktop again.
+    os.environ.pop("RESUME_TAILOR_ROLE", None)
 
 
 @pytest.fixture(scope="session")

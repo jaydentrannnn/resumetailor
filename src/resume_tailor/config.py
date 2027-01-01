@@ -54,25 +54,121 @@ def _dir_from_env(var: str, default: Path) -> Path:
     return Path(raw).expanduser().resolve() if raw else default
 
 
-#: Deployment-relocatable storage roots. Unlike the DATA_DIR / TEMPLATES_DIR / etc.
-#: views below, these are never rebound at runtime — they anchor the bind mounts (or
-#: the repo layout) and the `workspaces/<id>/` tree that sits under each one.
-DATA_ROOT = _dir_from_env("RESUME_TAILOR_DATA_DIR", PROJECT_ROOT / "data")
-TEMPLATES_ROOT = _dir_from_env("RESUME_TAILOR_TEMPLATES_DIR", PROJECT_ROOT / "templates")
-OUTPUT_ROOT = _dir_from_env("RESUME_TAILOR_OUTPUT_DIR", PROJECT_ROOT / "output")
-
+#: Deployment-relocatable storage roots: the bind mounts (or the repo layout) and the
+#: `workspaces/<id>/` tree under each one. Read them as `config.DATA_ROOT` and so on
+#: (`__getattr__`): on a home server the same names mean the current person's own folder.
+#: The cache root is split out from OUTPUT because the web UI gives every run its own
+#: output directory, and a per-run cache would never be hit — the whole point of the
+#: JD-extraction and relevance caches is that they survive across runs.
+_ROOT_NAMES = ("DATA_ROOT", "TEMPLATES_ROOT", "OUTPUT_ROOT", "CACHE_ROOT")
+_ROOTS: dict[str, Path] = {
+    "DATA_ROOT": _dir_from_env("RESUME_TAILOR_DATA_DIR", PROJECT_ROOT / "data"),
+    "TEMPLATES_ROOT": _dir_from_env("RESUME_TAILOR_TEMPLATES_DIR", PROJECT_ROOT / "templates"),
+    "OUTPUT_ROOT": _dir_from_env("RESUME_TAILOR_OUTPUT_DIR", PROJECT_ROOT / "output"),
+}
+_ROOTS["CACHE_ROOT"] = _dir_from_env("RESUME_TAILOR_CACHE_DIR", _ROOTS["OUTPUT_ROOT"])
 
 
 def is_server() -> bool:
     """Whether this copy runs on a home server (``RESUME_TAILOR_ROLE=server``): it finds,
-    tailors and reads mail for a laptop app that fills the forms (see `link`)."""
+    tailors and reads mail for laptop apps that fill the forms (see `link`), for everyone
+    with an account on it (see `accounts`)."""
     return os.environ.get("RESUME_TAILOR_ROLE", "").strip().lower() == "server"
 
 
-#: Where the JD-extraction and relevance caches live. Split out from OUTPUT_DIR because
-#: the web UI gives every run its own output directory, and a per-run cache would never
-#: be hit — the whole point of those caches is that they survive across runs.
-CACHE_ROOT = _dir_from_env("RESUME_TAILOR_CACHE_DIR", OUTPUT_ROOT)
+# ---- The person a server is working for ----------------------------------------------
+#
+# A server keeps everyone's data apart by folder: `people/<id>/` under each root, laid out
+# like a desktop's whole root. Nothing else has to know: every path comes from the roots,
+# and a root has no value until a person is bound. Forgetting to bind one is an error, not
+# someone else's data. `accounts.acting_as` is the way in; a thread or a queued job then
+# carries its person on (`carry_person`, `web/jobs.py`).
+
+#: Sub-directory of each root holding one folder per person, on a server only.
+PEOPLE_DIRNAME = "people"
+
+_PERSON: ContextVar[str | None] = ContextVar("current_person", default=None)
+
+
+class NoPerson(RuntimeError):
+    """A server was asked for someone's data without knowing whose."""
+
+
+def person_or_none() -> str | None:
+    """Who this code runs for; None on a desktop, which has one user and no accounts."""
+    return _PERSON.get()
+
+
+def current_person() -> str:
+    """Who this code runs for. Raises `NoPerson` when a server has not said."""
+    person = _PERSON.get()
+    if person is None:
+        raise NoPerson("This needs an account, and none is signed in here.")
+    return person
+
+
+@contextmanager
+def as_person(person: str | None) -> Iterator[None]:
+    """Work for ``person`` inside this block. Use `accounts.acting_as` instead unless the
+    person was already working here: it also loads their settings."""
+    token = _PERSON.set(person)
+    try:
+        yield
+    finally:
+        _PERSON.reset(token)
+
+
+def carry_person[**P, T](fn: Callable[P, T]) -> Callable[P, T]:
+    """``fn`` for a new thread, working for whoever is current now.
+
+    A plain thread starts with no context, so on a server it would have no person. Unlike
+    `run_in_context` nothing else comes along: no run, no pinned model.
+    """
+    person = _PERSON.get()
+
+    def wrapped(*args: P.args, **kwargs: P.kwargs) -> T:
+        with as_person(person):
+            return fn(*args, **kwargs)
+    return wrapped
+
+
+def base_root(name: str) -> Path:
+    """A storage root itself, above everyone's folders. Only for what belongs to the
+    installation: the server lock, the log, the account list."""
+    return _ROOTS[name]
+
+
+def all_roots() -> tuple[str, ...]:
+    """Every storage root, above everyone's folders, as text."""
+    return tuple({str(root) for root in _ROOTS.values()})
+
+
+def shared_dir() -> Path:
+    """What everyone on a server shares on purpose: the account list and public job data.
+    On a desktop it is the data folder."""
+    return _ROOTS["DATA_ROOT"] / "server" if is_server() else _ROOTS["DATA_ROOT"]
+
+
+def person_root(name: str, person: str) -> Path:
+    """One person's folder under a storage root."""
+    return _ROOTS[name] / PEOPLE_DIRNAME / person
+
+
+def own_path(path: str | Path) -> bool:
+    """Whether a path read from saved data may be opened. On a server only one inside the
+    current person's folders: they can upload a profile whose data names any file. On a
+    desktop every file is the user's own."""
+    if not is_server():
+        return True
+    found = os.path.normcase(os.path.abspath(path))
+    return any(
+        found.startswith(os.path.normcase(os.path.abspath(_root(name))) + os.sep)
+        for name in _ROOT_NAMES
+    )
+
+
+def _root(name: str) -> Path:
+    return person_root(name, current_person()) if is_server() else _ROOTS[name]
 
 
 def log_dir_setting() -> Path | None:
@@ -80,7 +176,7 @@ def log_dir_setting() -> Path | None:
     raw = os.environ.get("RESUME_TAILOR_LOG_DIR", "").strip()
     if raw.lower() in {"off", "0", "none"}:
         return None
-    return Path(raw).expanduser().resolve() if raw else OUTPUT_ROOT / "logs"
+    return Path(raw).expanduser().resolve() if raw else _ROOTS["OUTPUT_ROOT"] / "logs"
 
 #: Name of the sub-directory holding per-workspace state under each root above.
 WORKSPACES_DIRNAME = "workspaces"
@@ -176,17 +272,17 @@ def workspace_paths(workspace_id: str) -> dict[str, Path]:
     Exposed separately because create/duplicate/delete need to read or write one
     workspace's directories while a *different* workspace is active.
     """
-    data = DATA_ROOT / WORKSPACES_DIRNAME / workspace_id
-    templates = TEMPLATES_ROOT / WORKSPACES_DIRNAME / workspace_id
-    output = OUTPUT_ROOT / WORKSPACES_DIRNAME / workspace_id
-    cache = CACHE_ROOT / WORKSPACES_DIRNAME / workspace_id
+    data = _root("DATA_ROOT") / WORKSPACES_DIRNAME / workspace_id
+    templates = _root("TEMPLATES_ROOT") / WORKSPACES_DIRNAME / workspace_id
+    output = _root("OUTPUT_ROOT") / WORKSPACES_DIRNAME / workspace_id
+    cache = _root("CACHE_ROOT") / WORKSPACES_DIRNAME / workspace_id
 
     # Calibration is the one path that does not simply follow ROOT/workspaces/<id>: an
     # explicit RESUME_TAILOR_CALIBRATION_DIR override names a root of its own (mirroring
     # DATA_ROOT etc.), while the unset default nests under the workspace's own data dir
     # so the on-disk tree reads well — the alternative, data/calibration/workspaces/<id>,
-    # is uglier for no benefit.
-    calibration_env = os.environ.get("RESUME_TAILOR_CALIBRATION_DIR")
+    # is uglier for no benefit. A server ignores it: one folder cannot be everyone's.
+    calibration_env = None if is_server() else os.environ.get("RESUME_TAILOR_CALIBRATION_DIR")
     calibration = (
         Path(calibration_env).expanduser().resolve() / WORKSPACES_DIRNAME / workspace_id
         if calibration_env
@@ -224,14 +320,15 @@ def set_active_workspace(workspace_id: str, *, create_dirs: bool = False) -> str
     Workspace activation still follows the caller's `JobQueue.busy()` and
     `template_ops.LOCK` contract for template and registry mutations.
     """
-    global _DEFAULT
     paths = workspace_paths(workspace_id)
     if create_dirs:
         for key in ("DATA_DIR", "TEMPLATES_DIR", "OUTPUT_DIR", "CACHE_DIR"):
             paths[key].mkdir(parents=True, exist_ok=True)
 
     calibration = _load_calibration(PDF_BACKEND, paths["CALIBRATION_DIR"], paths=paths)
-    _DEFAULT = replace(_DEFAULT, workspace_id=workspace_id, paths=paths, calibration=calibration)
+    _set_default(
+        replace(_default(), workspace_id=workspace_id, paths=paths, calibration=calibration)
+    )
     return workspace_id
 
 
@@ -257,9 +354,10 @@ def credential(name: str) -> str:
     """An API key: the environment (`.env`) first, then the app's secret store.
 
     The environment wins so a key set for one shell or container overrides the saved
-    one. A secret store that cannot be read counts as "not set".
+    one. A secret store that cannot be read counts as "not set". A server never reads its
+    own environment here: a key there is the owner's, and this runs for anyone.
     """
-    value = os.environ.get(name, "")
+    value = "" if is_server() else os.environ.get(name, "")
     from resume_tailor.model_selection import is_custom_credential
 
     if value or (name not in SAVABLE_CREDENTIALS and not is_custom_credential(name)):
@@ -917,7 +1015,9 @@ def resolve(
     global _DEFAULT
     backends = _backends_for(profile, overrides=overrides, effort=effort)
     current = _RUN_CONTEXT.get()
-    if current is None:
+    if current is None and is_server():
+        _set_default(replace(_default(), backends=backends))
+    elif current is None:
         _ACTIVE.clear()
         _ACTIVE.update(backends)
         _DEFAULT = replace(_DEFAULT, backends=_ACTIVE)
@@ -1429,6 +1529,9 @@ _PATH_NAMES = (
 _CALIBRATION_NAMES = (
     "CHARS_PER_LINE", "LINES_PER_PAGE", "CALIBRATION_SOURCE", "CALIBRATION_REJECTION",
 )
+_DYNAMIC_NAMES = frozenset(
+    (*_PATH_NAMES, *_CALIBRATION_NAMES, "_ACTIVE_WORKSPACE_ID", "TAG_ALIASES", "VERB_FAMILIES")
+)
 
 
 @dataclass(frozen=True)
@@ -1446,14 +1549,22 @@ class RunContext:
     #: This run's match-tag context (`bullet_tags.annotate`), so a concurrent job's
     #: `tag_infer.prepare_run` never clears or replaces it mid-selection.
     annotation: Any = None
+    #: Whose run this is, on a server. `use_context` refuses another person's.
+    person: str | None = None
 
 
-def _legacy_paths() -> dict[str, Path]:
-    data, templates, output, cache = DATA_ROOT, TEMPLATES_ROOT, OUTPUT_ROOT, CACHE_ROOT
+def _legacy_paths(person: str | None = None) -> dict[str, Path]:
+    data, templates, output, cache = (
+        person_root(name, person) if person else _ROOTS[name] for name in _ROOT_NAMES
+    )
+    calibration = data / "calibration"
     return {
         "DATA_DIR": data, "TEMPLATES_DIR": templates, "OUTPUT_DIR": output,
         "CACHE_DIR": cache,
-        "CALIBRATION_DIR": _dir_from_env("RESUME_TAILOR_CALIBRATION_DIR", data / "calibration"),
+        "CALIBRATION_DIR": (
+            calibration if person
+            else _dir_from_env("RESUME_TAILOR_CALIBRATION_DIR", calibration)
+        ),
         "MASTER_RESUME_PATH": data / "master_resume.json",
         "SETTINGS_PATH": data / "settings.json",
         "SOURCE_STATUS_PATH": data / "source_status.json",
@@ -1472,21 +1583,55 @@ def _legacy_paths() -> dict[str, Path]:
     }
 
 
-_INITIAL_PATHS = _legacy_paths()
-_DEFAULT = RunContext(
-    None, _INITIAL_PATHS, _ACTIVE,
-    _load_calibration(PDF_BACKEND, _INITIAL_PATHS["CALIBRATION_DIR"], paths=_INITIAL_PATHS),
-    library_seeds.builtin_aliases(),
-    library_seeds.builtin_verb_families(),
-)
+def _first_context(backends: dict[str, Backend], person: str | None = None) -> RunContext:
+    """The context before any workspace is known: the single-slot layout."""
+    paths = _legacy_paths(person)
+    return RunContext(
+        None, paths, backends,
+        _load_calibration(PDF_BACKEND, paths["CALIBRATION_DIR"], paths=paths),
+        library_seeds.builtin_aliases(),
+        library_seeds.builtin_verb_families(),
+        person=person,
+    )
+
+
+_DEFAULT = _first_context(_ACTIVE)
+#: On a server, each person's own `_DEFAULT`. Read through `_default` / `_set_default`.
+_PERSON_DEFAULTS: dict[str, RunContext] = {}
 _RUN_CONTEXT: ContextVar[RunContext | None] = ContextVar("run_context", default=None)
 
 
+def _default() -> RunContext:
+    """The context outside a run: the process's, or on a server the current person's."""
+    if not is_server():
+        return _DEFAULT
+    person = current_person()
+    found = _PERSON_DEFAULTS.get(person)
+    return found or _PERSON_DEFAULTS.setdefault(person, _first_context({}, person))
+
+
+def _set_default(context: RunContext) -> None:
+    global _DEFAULT
+    if is_server():
+        _PERSON_DEFAULTS[current_person()] = context
+    else:
+        _DEFAULT = context
+
+
+def forget_person(person: str) -> None:
+    """Drop a person's loaded settings; the next use loads them again."""
+    _PERSON_DEFAULTS.pop(person, None)
+
+
 def _current_context() -> RunContext:
-    return _RUN_CONTEXT.get() or _DEFAULT
+    return _RUN_CONTEXT.get() or _default()
 
 
 def __getattr__(name: str) -> Any:
+    if name in _ROOT_NAMES:
+        return _root(name)
+    if name not in _DYNAMIC_NAMES:  # before the context, which a server may not have
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     context = _current_context()
     if name in _PATH_NAMES:
         return context.paths[name]
@@ -1494,15 +1639,13 @@ def __getattr__(name: str) -> Any:
         return context.calibration[_CALIBRATION_NAMES.index(name)]
     if name == "_ACTIVE_WORKSPACE_ID":
         return context.workspace_id
-    if name == "TAG_ALIASES":
-        return context.tag_aliases
-    if name == "VERB_FAMILIES":
-        return context.verb_families
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return context.tag_aliases if name == "TAG_ALIASES" else context.verb_families
 
 
 @contextmanager
 def use_context(context: RunContext) -> Iterator[RunContext]:
+    if is_server() and context.person != current_person():
+        raise NoPerson("This run belongs to another account.")
     token = _RUN_CONTEXT.set(context)
     try:
         yield context
@@ -1520,19 +1663,21 @@ def context_for_workspace(workspace_id: str) -> RunContext:
         workspace_id, paths, {}, calibration,
         dict(effective.tag_aliases), dict(effective.verb_families),
         {"rewrite": None, "expand": None, "cover": None},
+        person=person_or_none(),
     )
 
 
 def default_context() -> RunContext:
     """Snapshot the process default for a legacy job with no workspace id."""
+    default = _default()
     return replace(
-        _DEFAULT,
-        paths=dict(_DEFAULT.paths),
-        backends=dict(_DEFAULT.backends),
-        tag_aliases=dict(_DEFAULT.tag_aliases or {}),
-        verb_families=dict(_DEFAULT.verb_families or {}),
+        default,
+        paths=dict(default.paths),
+        backends=dict(default.backends),
+        tag_aliases=dict(default.tag_aliases or {}),
+        verb_families=dict(default.verb_families or {}),
         styles=(
-            dict(_DEFAULT.styles) if _DEFAULT.styles is not None
+            dict(default.styles) if default.styles is not None
             else {"rewrite": None, "expand": None, "cover": None}
         ),
     )
@@ -1542,11 +1687,10 @@ def set_vocabulary(
     aliases: dict[str, str], families: dict[str, tuple[str, ...]]
 ) -> None:
     """Install vocabulary for the current run, or the process default."""
-    global _DEFAULT
     current = _RUN_CONTEXT.get()
-    updated = replace(current or _DEFAULT, tag_aliases=aliases, verb_families=families)
+    updated = replace(current or _default(), tag_aliases=aliases, verb_families=families)
     if current is None:
-        _DEFAULT = updated
+        _set_default(updated)
     else:
         _RUN_CONTEXT.set(updated)
 
@@ -1566,11 +1710,10 @@ def active_guidance() -> GuidanceSnapshot | None:
 
 
 def set_guidance(guidance: GuidanceSnapshot | None) -> None:
-    global _DEFAULT
     current = _RUN_CONTEXT.get()
-    updated = replace(current or _DEFAULT, guidance=guidance)
+    updated = replace(current or _default(), guidance=guidance)
     if current is None:
-        _DEFAULT = updated
+        _set_default(updated)
     else:
         _RUN_CONTEXT.set(updated)
 
@@ -1618,11 +1761,10 @@ def reload_calibration() -> tuple[int, int, str, str | None]:
     Needed after a web-triggered calibrate so the running process picks up new values
     without a server restart. Returns the same 4-tuple as `_load_calibration`.
     """
-    global _DEFAULT
     current = _RUN_CONTEXT.get()
     calibration = _load_calibration(PDF_BACKEND)
     if current is None:
-        _DEFAULT = replace(_DEFAULT, calibration=calibration)
+        _set_default(replace(_default(), calibration=calibration))
     else:
         _RUN_CONTEXT.set(replace(current, calibration=calibration))
     return calibration
@@ -2144,19 +2286,20 @@ class _ConfigModule(ModuleType):
     """Route legacy test monkeypatches through the process default context."""
 
     def __setattr__(self, name: str, value: Any) -> None:
-        global _DEFAULT
-        if name in _PATH_NAMES:
-            _DEFAULT = replace(_DEFAULT, paths={**_DEFAULT.paths, name: value})
+        if name in _ROOT_NAMES:
+            _ROOTS[name] = value
+        elif name in _PATH_NAMES:
+            _set_default(replace(_default(), paths={**_default().paths, name: value}))
         elif name in _CALIBRATION_NAMES:
-            values = list(_DEFAULT.calibration)
+            values = list(_default().calibration)
             values[_CALIBRATION_NAMES.index(name)] = value
-            _DEFAULT = replace(_DEFAULT, calibration=tuple(values))
+            _set_default(replace(_default(), calibration=tuple(values)))
         elif name == "_ACTIVE_WORKSPACE_ID":
-            _DEFAULT = replace(_DEFAULT, workspace_id=value)
+            _set_default(replace(_default(), workspace_id=value))
         elif name == "TAG_ALIASES":
-            _DEFAULT = replace(_DEFAULT, tag_aliases=value)
+            _set_default(replace(_default(), tag_aliases=value))
         elif name == "VERB_FAMILIES":
-            _DEFAULT = replace(_DEFAULT, verb_families=value)
+            _set_default(replace(_default(), verb_families=value))
         else:
             super().__setattr__(name, value)
 

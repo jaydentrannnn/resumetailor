@@ -4,8 +4,8 @@ One connection per data folder, tied to the profile it was made for: another pro
 the same laptop stays unlinked. The address is in ``<DATA_ROOT>/server_link.json``; the
 token and the Cloudflare Access keys are in the secret store, never in a file.
 
-A connection code is one line the server's setup script prints (``python -m
-resume_tailor.link.settings <address>``, token on stdin) and the student pastes into
+A connection code is one line the server prints for one person's laptop (``python -m
+resume_tailor.accounts code <name> <address>``) and the student pastes into
 Settings. It holds the secrets, so it is as private as a password.
 """
 
@@ -15,7 +15,6 @@ import base64
 import binascii
 import ipaddress
 import json
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -168,25 +167,3 @@ def active() -> Connection | None:
 def linked() -> bool:
     """Whether the active profile's heavy work happens on a home server."""
     return active() is not None
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Print a connection code. Secrets come on stdin, one per line (the token, then the
-    Access id and secret), so they never show in the process list."""
-    args = sys.argv[1:] if argv is None else argv
-    if len(args) != 1:
-        print("usage: python -m resume_tailor.link.settings <server address>", file=sys.stderr)
-        return 2
-    lines = [line.strip() for line in sys.stdin.read().splitlines() if line.strip()]
-    try:
-        if len(lines) not in {1, 3}:
-            raise LinkError("Expected the token, or the token and both Access keys, on stdin.")
-        print(make_code(Connection(checked_url(args[0]), *lines)))
-    except LinkError as exc:
-        print(exc, file=sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

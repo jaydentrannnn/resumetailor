@@ -669,3 +669,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(result.log)
     return 0
+
+
+if __name__ == "__main__":  # how a server measures for one account (`accounts.__main__`)
+    raise SystemExit(main())

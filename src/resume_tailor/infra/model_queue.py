@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from resume_tailor import config
 from resume_tailor.infra import wait_clock
+from resume_tailor.infra.per_person import PersonProxy
 from resume_tailor.pipeline.events import ProgressCallback, emit
 
 log = logging.getLogger(__name__)
@@ -555,7 +556,8 @@ def _today() -> str:
     return datetime.now(UTC).date().isoformat()
 
 
-queue = RequestQueue()
+#: One for the app. On a server one for each person: their limits, their keys' quotas.
+queue = PersonProxy(RequestQueue)
 
 
 class ScheduledTransport(httpx2.HTTPTransport):
