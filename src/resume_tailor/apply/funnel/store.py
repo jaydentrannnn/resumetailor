@@ -31,7 +31,7 @@ import logging
 import shutil
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -495,6 +495,23 @@ def update(
             raise StaleApplication(f"application {key!r} not found")
         mutate(app)
         return upsert(app)
+
+
+def update_many(
+    keys: Iterable[str], mutate: Callable[[store_models.Application], None]
+) -> None:
+    """`update` for many rows in one write: each single one costs a pass over the table.
+    ``keys`` are registry keys, and ``mutate`` must not change them; a deleted row is skipped."""
+    with _txn():
+        apps = dict(_snapshot())
+        for key in keys:
+            if key in apps:
+                row = _checkout(apps[key])
+                mutate(row)
+                row._base = None
+                row.revision += 1
+                apps[key] = row
+        _write(apps)
 
 
 def patch(key: str, **fields: Any) -> store_models.Application:

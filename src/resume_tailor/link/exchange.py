@@ -80,7 +80,8 @@ def _each[T, R](
 
 
 def _key(row: Application) -> str:
-    return row.source_job_id
+    """The store's own key: looking a row up by its source id scans every row."""
+    return row.canonical_key or row.source_job_id
 
 
 def pending(row: Application) -> int:
@@ -92,16 +93,21 @@ def pending(row: Application) -> int:
 def match(remote: Remote) -> None:
     """Link the applications both sides already had, e.g. because the server started from a
     copy of this laptop's data."""
-    ids = [_key(r) for r in store.rows_view().values() if not (r.link and r.link.server_id)]
-    for batch in batched(ids, models.MAX_ROWS, strict=False):
+    keys = {
+        r.source_job_id: _key(r)
+        for r in store.rows_view().values()
+        if not (r.link and r.link.server_id)
+    }
+    for batch in batched(keys, models.MAX_ROWS, strict=False):
         answer = _ask(
             remote, "check", models.RowsResponse, models.CheckRequest(server_ids=list(batch))
         )
-        for reply in answer.rows if answer else ():
-            row = store.get(reply.server_id) if reply.known and reply.server_id in batch else None
-            if row:
-                bundles.link_row(row, reply.server_id, reply.status or "")
-                store.upsert(row)
+        known = {r.server_id: r for r in answer.rows if r.known} if answer else {}
+
+        def link(row: Application, known: dict = known) -> None:
+            bundles.link_row(row, row.source_job_id, known[row.source_job_id].status or "")
+
+        store.update_many([keys[i] for i in batch if i in known], link)
 
 
 def _record(remote: Remote, row_id: str, reply: models.ServerRow, sent: int | None = None) -> None:
@@ -247,7 +253,7 @@ def postings(
         answer = _ask(remote, "postings", models.PostingsResponse, body)
         replies = {item.laptop_id: item for item in answer.results} if answer else {}
         for old, _ in outgoing:
-            reply = replies.get(_key(old))
+            reply = replies.get(old.source_job_id)
             if not reply:
                 _miss(remote, _key(old))
                 continue
@@ -310,7 +316,7 @@ def receive(remote: Remote) -> None:
                 if isinstance(exc, Problem) and exc.ends_pass:
                     raise
                 row = bundles.match(ready, ready.canonical_key)
-                _miss(remote, row.source_job_id if row else ready.server_id)
+                _miss(remote, _key(row) if row else ready.server_id)
         if not page.more or not advanced:
             return
 

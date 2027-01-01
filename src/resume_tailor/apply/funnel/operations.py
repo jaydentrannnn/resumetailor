@@ -639,9 +639,11 @@ def start(request: ApplyOperationRequest, *, restarts: int = 0) -> ApplyOperatio
     if config.is_server() and (request.action == "fill" or request.auto_submit):
         raise RuntimeError(browser.LAPTOP_ONLY)
     with template_ops.LOCK:
-        if request.action == "find" and link_settings.linked():
-            raise RuntimeError("Find new jobs on your home server.")
-        remote = request.action == "prepare" and link_settings.linked()
+        remote = False
+        if link_settings.linked():
+            if request.action == "find":
+                raise RuntimeError("Find new jobs on your home server.")
+            remote = request.action == "prepare"
         operation = _start_locked(request, restarts, remote)
     # Registration keeps the profile active without holding the template lock over HTTP.
     return _send_prepare(operation) if remote else operation
