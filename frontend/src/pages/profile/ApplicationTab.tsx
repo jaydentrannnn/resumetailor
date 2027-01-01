@@ -16,6 +16,7 @@ import {
 import { useUiMode } from "../../lib/uiMode";
 import type { Education } from "../../lib/resumeEdit";
 import { useApplicantProfile } from "../../state/applicantProfileState";
+import { useServer } from "../../state/serverMode";
 import type { FieldContext } from "./fieldContext";
 import { ProfileField } from "./ProfileField";
 import { AnswerBook } from "./AnswerBook";
@@ -97,6 +98,7 @@ export function ApplicationTab({
   onEditResume?: () => void;
 }) {
   const applicant = useApplicantProfile();
+  const server = useServer();
   const { draft } = ctx;
   const setDraft = (next: Partial<ApplicantProfile>) => applicant.setDraft({ ...draft, ...next });
   // Simple view: the questions nearly every form asks, plus anything set or found blank,
@@ -139,8 +141,9 @@ export function ApplicationTab({
         )}
         {group.id === "Application accounts" && (
           <p className="mt-3 text-xs text-ink-muted">
-            The Workday password is kept in your system's password store (or an encrypted file),
-            never in your profile file.
+            {server
+              ? "Save your Workday password in the laptop app."
+              : "The Workday password is kept in your system's password store (or an encrypted file), never in your profile file."}
           </p>
         )}
         {(group.fields.length > 0 || showDocument) && (

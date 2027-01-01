@@ -48,6 +48,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
   const run = useRunState();
   const runs = run.history.filter((item) => item.status === "succeeded").length;
   const nightly = run.settings?.apply?.enabled ?? false;
+  const server = run.config?.server ?? false;
   const [dismissed, setDismissed] = useState(false);
   const [applyDone, setApplyDone] = useState<boolean | null>(null);
   const [steps, setSteps] = useState<GuideStep[] | null>(null);
@@ -75,7 +76,14 @@ export function GuideProvider({ children }: { children: ReactNode }) {
         const [setup, progress] = await Promise.all([fetchSetupStatus(), getApplyProgress()]);
         if (live)
           setSteps(
-            guideSteps({ setup, runs, applyDone: onboarding.apply_done, progress, nightly }),
+            guideSteps({
+              setup,
+              runs,
+              applyDone: onboarding.apply_done,
+              progress,
+              nightly,
+              server,
+            }),
           );
       } catch {
         /* advisory: keep what was known */
@@ -84,7 +92,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     return () => {
       live = false;
     };
-  }, [pathname, runs, nightly, revision]);
+  }, [pathname, runs, nightly, server, revision]);
 
   const set = useCallback(async (hidden: boolean) => {
     setDismissed(hidden);

@@ -114,7 +114,8 @@ export function ModelSpeedSetting() {
       </SettingRow>
       {preset === "custom" && (
         <div className="space-y-3 pb-4">
-          {limit("Local requests at once", "local_concurrency", status.settings.local_concurrency)}
+          {!config?.server &&
+            limit("Local requests at once", "local_concurrency", status.settings.local_concurrency)}
           {limit("Cloud requests at once", "cloud_concurrency", status.settings.cloud_concurrency)}
           <details className="border-t border-line pt-3">
             <summary className="cursor-pointer text-sm font-medium">Per-server overrides</summary>

@@ -3,7 +3,7 @@ import type { ModelQueueStatus } from "../../api";
 import { Button, ROW_LABEL_COLUMN, StatusChip } from "../../components/ui";
 import { modelsFor, selectionDefault, type ModelProvider } from "../../lib/aiModels";
 import { limitLabel } from "../../lib/modelLimits";
-import { PROVIDERS, privacyFor, providerInfo } from "../../lib/providers";
+import { providersFor, privacyFor, providerInfo } from "../../lib/providers";
 import { useRunState } from "../../state/runState";
 import { GLOSSARY } from "../../lib/glossary";
 import { CheckResultLine } from "./CheckResultLine";
@@ -35,6 +35,7 @@ export function ModelRow({
   const privacy = privacyFor(
     selection.provider === "anthropic" ? "claude" : selection.provider,
     selection.model_name || fallback,
+    config,
   );
   const models = connection.vertex?.models.map((m) => m.id) ?? connection.local?.models ?? [];
   return (
@@ -61,14 +62,17 @@ export function ModelRow({
               value={selection.provider}
               onChange={(e) => selectProvider(e.target.value as ModelProvider)}
             >
-              {PROVIDERS.map((p) => (
+              {!connection.provider && (
+                <option value={selection.provider}>Choose a hosted provider</option>
+              )}
+              {providersFor(config).map((p) => (
                 <option key={p.id} value={p.id === "claude" ? "anthropic" : p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
           </label>
-          {selection.provider === "vertex_ai" ? (
+          {!connection.provider ? null : selection.provider === "vertex_ai" ? (
             // Three pairs: who and how it is paid, which model, where it runs.
             <>
               <PlanField selection={selection} patch={patch} />
@@ -121,7 +125,9 @@ function RowStatus({ model, limit }: { model: RoleModel; limit: string | null })
   const { check, ready, connection, retest } = model;
   let chip;
   const needsGoogle =
-    model.selection.provider === "vertex_ai" && !connection.vertex?.connection?.connected;
+    !!connection.provider &&
+    model.selection.provider === "vertex_ai" &&
+    !connection.vertex?.connection?.connected;
   if (needsGoogle) chip = <StatusChip tone="attention">Connect Google Cloud</StatusChip>;
   else if (connection.needsKey) chip = <StatusChip tone="attention">Needs a key</StatusChip>;
   else if (limit) chip = <StatusChip tone="attention">{limit}</StatusChip>;
@@ -161,7 +167,10 @@ function RowNotes({ model }: { model: RoleModel }) {
   if (connection.local && !connection.local.reachable)
     return (
       <p className="mt-2 text-xs text-ink-muted">
-        {provider?.name} is not running, so installed models cannot be listed. {link}
+        {provider?.local
+          ? `${provider.name} is not running, so installed models cannot be listed.`
+          : connection.local.detail || "Could not list models. Check your connection."}{" "}
+        {link}
       </p>
     );
   if (check && check !== "testing" && !check.ok) return <CheckResultLine result={check} />;

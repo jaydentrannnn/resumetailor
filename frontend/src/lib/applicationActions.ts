@@ -14,6 +14,7 @@ import {
   type OpenTabs,
 } from "./applicationRows";
 import { REVIEW_STATUSES, TERMINAL_STATUSES, canTailorFiles, readyBlockLabel } from "./applyPage";
+import { applicationStatusLabel } from "./applicationStatus";
 import type { ToastApi } from "./toast";
 
 /**
@@ -23,6 +24,16 @@ import type { ToastApi } from "./toast";
  * bar, so the row's own button is the only way from Find jobs to Fill there.
  */
 export type NextAction = "continue" | "reopen" | "review" | "prepare" | "fill" | "retry" | "view";
+
+/** The server's hand-off follows the run, so a fresh Prepare is offered again. */
+export function laptopStep(row: ApplicationRow): string | null {
+  if (row.link?.taken_at && row.link.run_id === row.job_id) {
+    return row.link.other_status
+      ? `On your laptop · ${applicationStatusLabel(row.link.other_status)}`
+      : "On your laptop";
+  }
+  return row.status === "ready" && !readyBlockLabel(row) ? "Fill it in your laptop app" : null;
+}
 
 /** The short Retry label when retrying is the row's next step, else null. */
 export function retryAction(row: ApplicationRow, archived = !!row.archived_at): string | null {
@@ -39,7 +50,9 @@ export function nextAction(
   row: ApplicationRow,
   openTabs: OpenTabs,
   archived = !!row.archived_at,
+  server = false,
 ): NextAction {
+  if (server && (laptopStep(row) || REVIEW_STATUSES.has(row.status))) return "view";
   if (archived || TERMINAL_STATUSES.has(row.status)) return "view";
   if (REVIEW_STATUSES.has(row.status)) {
     if (canContinueFill(row, openTabs)) return "continue";
@@ -126,7 +139,7 @@ export function operationRequest(
     application_ids: ids,
     fill_mode: mode,
     force_prepare: force,
-    auto_submit: apply.auto_submit_enabled,
+    auto_submit: action === "fill" && apply.auto_submit_enabled,
     blocker_mode: "continue",
     model_provider: apply.model_provider,
     model_name: apply.model_name || "default",

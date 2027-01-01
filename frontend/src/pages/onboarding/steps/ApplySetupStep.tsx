@@ -61,10 +61,11 @@ export function ApplySetupStep({ nav }: { nav: StepNav }) {
   }, [catalogAttempt]);
 
   useEffect(() => {
+    if (!config || config.server) return;
     getBrowserStatus()
       .then(setBrowser)
       .catch(() => undefined);
-  }, []);
+  }, [config]);
 
   // Coming back to this step: lists the student unticked before stay unticked.
   useEffect(() => {
@@ -123,12 +124,20 @@ export function ApplySetupStep({ nav }: { nav: StepNav }) {
     !!target && suggestions.length > 0 && suggestions.every((entry) => skipped.has(entry.id));
   return (
     <StepFrame
-      title="Job lists and browser"
-      intro="Which job lists Find jobs searches, and the browser that opens to fill in applications. Both can be changed later on the Apply page."
+      title={config?.server ? "Job lists" : "Job lists and browser"}
+      intro={
+        config?.server
+          ? "Choose which lists Find jobs searches."
+          : "Which job lists Find jobs searches, and the browser that opens to fill in applications. Both can be changed later on the Apply page."
+      }
       nav={nav}
       complete={!noListOn}
       onSave={save}
-      skipWarning={SKIP_WARNINGS.apply_tools}
+      skipWarning={
+        config?.server
+          ? "Find jobs searches only the built-in job lists."
+          : SKIP_WARNINGS.apply_tools
+      }
       error={error}
     >
       {catalogError && (
@@ -169,21 +178,23 @@ export function ApplySetupStep({ nav }: { nav: StepNav }) {
           Tick at least one job list so Find jobs has somewhere to look, or press Skip.
         </p>
       )}
-      <Card
-        embedded
-        className="border-t border-line pt-4"
-        title="Browser"
-        description="The browser autofill opens to fill in applications."
-        actions={<ConnectionStatus view={view} />}
-      >
-        <BrowserPicker
-          status={browser}
-          view={view}
-          selected={apply.browser ?? null}
-          onSelect={(id) => setSettings({ ...settings, apply: { ...apply, browser: id } })}
-          launch={{ run: () => void launch(), busy: launching }}
-        />
-      </Card>
+      {!config?.server && (
+        <Card
+          embedded
+          className="border-t border-line pt-4"
+          title="Browser"
+          description="The browser autofill opens to fill in applications."
+          actions={<ConnectionStatus view={view} />}
+        >
+          <BrowserPicker
+            status={browser}
+            view={view}
+            selected={apply.browser ?? null}
+            onSelect={(id) => setSettings({ ...settings, apply: { ...apply, browser: id } })}
+            launch={{ run: () => void launch(), busy: launching }}
+          />
+        </Card>
+      )}
     </StepFrame>
   );
 }

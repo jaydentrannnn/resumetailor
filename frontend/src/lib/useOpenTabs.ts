@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useServer } from "../state/serverMode";
 import { getOpenTabs } from "../api";
 import type { OpenTabs } from "./applicationRows";
 
@@ -8,11 +9,13 @@ import type { OpenTabs } from "./applicationRows";
  * usual moment after closing a tab). `reachable` is null until the first answer.
  */
 export function useOpenTabs(intervalMs = 4000) {
+  const server = useServer();
   const [openTabs, setOpenTabs] = useState<OpenTabs>(null);
   const [reachable, setReachable] = useState<boolean | null>(null);
   const [revision, setRevision] = useState(0);
   const recheck = useCallback(() => setRevision((n) => n + 1), []);
   useEffect(() => {
+    if (server) return;
     let live = true;
     getOpenTabs()
       .then((result) => {
@@ -26,8 +29,9 @@ export function useOpenTabs(intervalMs = 4000) {
     return () => {
       live = false;
     };
-  }, [revision]);
+  }, [revision, server]);
   useEffect(() => {
+    if (server) return;
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") recheck();
     }, intervalMs);
@@ -41,6 +45,6 @@ export function useOpenTabs(intervalMs = 4000) {
       window.removeEventListener("focus", recheck);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [intervalMs, recheck]);
+  }, [intervalMs, recheck, server]);
   return { openTabs, reachable, recheck };
 }

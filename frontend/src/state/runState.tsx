@@ -31,6 +31,7 @@ import {
   triggerPdfDownload,
 } from "../api";
 import { notifyIfAllowed } from "../lib/applyNotify";
+import { ServerMode } from "./serverMode";
 import { useDesktop } from "../lib/useDesktop";
 import { DEFAULT_INCLUDE, DEFAULT_SETTINGS } from "./runDefaults";
 import {
@@ -649,7 +650,11 @@ export function RunProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <RunStateContext.Provider value={value}>{children}</RunStateContext.Provider>;
+  return (
+    <RunStateContext.Provider value={value}>
+      <ServerMode.Provider value={config ? !!config.server : null}>{children}</ServerMode.Provider>
+    </RunStateContext.Provider>
+  );
 }
 
 /**

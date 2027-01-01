@@ -21,7 +21,7 @@ export function EffortSetting() {
   const { settings, setSettings, config } = useRunState();
   const models = modelsFor(settings);
   const vertex = useVertexConnection(
-    [models.light, models.heavy].some((m) => m.provider === "vertex_ai"),
+    !config?.server && [models.light, models.heavy].some((m) => m.provider === "vertex_ai"),
   );
   const usesEffort = (role: "light" | "heavy") => receivesEffort(models[role], vertex.models);
   const custom = settings.effort != null;

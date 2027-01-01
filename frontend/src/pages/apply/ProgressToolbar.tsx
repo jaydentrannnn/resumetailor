@@ -10,6 +10,7 @@ import { Button, buttonClass, Switch } from "../../components/ui";
 import { SaveFileButton, useSaveOrDownload } from "../../components/FileActions";
 import { saveLabel } from "../../lib/fileActions";
 import { useCommands } from "../../state/commandState";
+import { LaptopOnly } from "../../state/serverMode";
 import { canFillAfterReview } from "../../lib/applicationRows";
 import {
   EXCLUSIVE_NOTE,
@@ -201,20 +202,22 @@ export function ProgressBulkActions({
       >
         Tailor again ({retailorRows.length})
       </Button>
-      <Button
-        size="sm"
-        variant="success"
-        disabled={busy || exclusiveBusy || !fillIds.length || !browserUsable}
-        title={
-          idleNote ??
-          (browserUsable
-            ? "Open and fill the selected postings"
-            : "The browser isn't available — see Apply settings")
-        }
-        onClick={() => onFill(fillIds)}
-      >
-        Fill ({fillIds.length})
-      </Button>
+      <LaptopOnly>
+        <Button
+          size="sm"
+          variant="success"
+          disabled={busy || exclusiveBusy || !fillIds.length || !browserUsable}
+          title={
+            idleNote ??
+            (browserUsable
+              ? "Open and fill the selected postings"
+              : "The browser isn't available — see Apply settings")
+          }
+          onClick={() => onFill(fillIds)}
+        >
+          Fill ({fillIds.length})
+        </Button>
+      </LaptopOnly>
     </>
   );
 }
@@ -235,12 +238,16 @@ export function ProgressNote({
   return (
     <div className="space-y-1 text-xs text-ink-muted">
       <p>
-        {sourcesHeadline(apply.sources, sourcesStatus?.last_run_at)} ·{" "}
-        {apply.auto_submit_enabled && allowedAts.length
-          ? `Fill submits verified forms on ${allowedAts.join(", ")}`
-          : "Fill stops for your review before submitting"}
+        {sourcesHeadline(apply.sources, sourcesStatus?.last_run_at)}
+        <LaptopOnly>
+          {" "}
+          ·{" "}
+          {apply.auto_submit_enabled && allowedAts.length
+            ? `Fill submits verified forms on ${allowedAts.join(", ")}`
+            : "Fill stops for your review before submitting"}
+        </LaptopOnly>
       </p>
-      {blockers && <p className="text-attn">{blockers}</p>}
+      <LaptopOnly>{blockers && <p className="text-attn">{blockers}</p>}</LaptopOnly>
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ResumeQualityNotice } from "../components/ResumeQualityNotice";
 import { Button, Page, Skeleton, Tabs } from "../components/ui";
 import { isTabClosed } from "../lib/applicationRows";
+import { useServer } from "../state/serverMode";
+import { laptopStep } from "../lib/applicationActions";
 import { useOpenTabs } from "../lib/useOpenTabs";
 import { DocumentsCard } from "../components/DocumentsCard";
 import { WIDE, useMediaQuery } from "../lib/useMediaQuery";
@@ -30,7 +32,9 @@ export function ApplicationDetailPage() {
   const { openTabs } = useOpenTabs();
   const view = useApplicationDetail(applicationId, activeId);
   const wide = useMediaQuery(WIDE);
-  const { app, detail, job, error, busy, tab } = view;
+  const server = useServer();
+  const { app, detail, job, error, busy } = view;
+  const tab = server && view.tab === "review" ? "overview" : view.tab;
   const commands = useDetailCommands(app, openTabs, view.reload, () => view.setTab("review"));
   if (error && !detail)
     return (
@@ -61,13 +65,14 @@ export function ApplicationDetailPage() {
     <Page width="wide">
       <DetailHeader
         app={app}
-        tabOpen={!!app.fill?.browser_target_id && !app.archived_at && !tabClosed}
+        tabOpen={!server && !!app.fill?.browser_target_id && !app.archived_at && !tabClosed}
         busy={busy}
         commands={commands}
         onBack={() => navigate(view.back)}
         onFocusTab={view.focusTab}
         onMove={() => void view.move()}
       />
+      {server && laptopStep(app) && <p className="text-sm text-ink-2">{laptopStep(app)}</p>}
       <ResumeQualityNotice quality={app.resume_review?.quality} />
       {app.resume_review?.required && app.resume_review.quality.verified && (
         <div>
@@ -92,7 +97,7 @@ export function ApplicationDetailPage() {
               { id: "jd", label: "Job description" },
               { id: "files", label: beside ? "Extras" : "Files" },
               { id: "answers", label: "Answers" },
-              { id: "review", label: "Form review" },
+              ...(server ? [] : [{ id: "review", label: "Form review" }]),
               { id: "timeline", label: "Timeline" },
               { id: "notes", label: app.notes ? "Notes •" : "Notes" },
             ]}

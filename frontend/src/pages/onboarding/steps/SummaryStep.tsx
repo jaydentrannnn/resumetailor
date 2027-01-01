@@ -154,7 +154,7 @@ export function SummaryStep({
         )}
         {section(
           "apply_tools",
-          "Job lists & browser",
+          config?.server ? "Job lists" : "Job lists & browser",
           <DataList
             items={[
               {
@@ -167,10 +167,14 @@ export function SummaryStep({
                   apply.sources.filter((s) => s.enabled).map((s) => s.name || s.id),
                 ),
               },
-              {
-                label: "Browser",
-                value: apply.browser ? browserLabel(apply.browser) : "Automatic",
-              },
+              ...(config?.server
+                ? []
+                : [
+                    {
+                      label: "Browser",
+                      value: apply.browser ? browserLabel(apply.browser) : "Automatic",
+                    },
+                  ]),
             ]}
           />,
         )}

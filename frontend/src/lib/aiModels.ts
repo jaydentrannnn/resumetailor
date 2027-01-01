@@ -108,8 +108,8 @@ export function withProvider(
   );
 }
 
-export function selectionProvider(selection: ModelSelection) {
-  return providerInfo(selection.provider === "anthropic" ? "claude" : selection.provider);
+export function selectionProvider(selection: ModelSelection, config?: AppConfig | null) {
+  return providerInfo(selection.provider === "anthropic" ? "claude" : selection.provider, config);
 }
 
 export function selectionDefault(selection: ModelSelection, config: AppConfig | null): string {
@@ -148,7 +148,7 @@ export function selectionReady(selection: ModelSelection): boolean {
 }
 
 export function selectionLabel(selection: ModelSelection, config: AppConfig | null): string {
-  return `${selectionProvider(selection)?.name ?? selection.provider} · ${selection.model_name || selectionDefault(selection, config)}`;
+  return `${selectionProvider(selection, config)?.name ?? selection.provider} · ${selection.model_name || selectionDefault(selection, config)}`;
 }
 
 export async function customCredentialName(

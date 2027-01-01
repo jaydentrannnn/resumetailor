@@ -15,7 +15,7 @@ function loadDesktop(): Promise<boolean> {
   // Any failure, even a synchronous one, reads as the browser build.
   cached ??= Promise.resolve()
     .then(() => fetchConfig())
-    .then((cfg) => Boolean(cfg.desktop))
+    .then((cfg) => Boolean(cfg.desktop && !cfg.server))
     .catch(() => false)
     .then((desktop) => (known = desktop));
   return cached;

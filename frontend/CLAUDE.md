@@ -57,6 +57,10 @@ hermetic backend).
   (Settings, Vocabulary, Job sources, the Apply list) wrap their tiles in `TileLayout`
   "flat" so they read as rows; Profile and the setup wizard keep boxed tiles, like the
   Resume page; `SettingRow` lives in `components/ui/`.
+- On a home server (`config.server`) the laptop app fills the forms. `state/serverMode.tsx`
+  (`useServer`, `LaptopOnly`) hides what needs the person's own computer, `lib/applicationActions.ts`
+  `laptopStep` words the hand-off, and `lib/providers.ts` `providersFor` lists the AI providers
+  that work there. A new Fill, browser or local-file control goes behind one of these.
 - Don't re-propose declined features: per-stage model overrides, hybrid routing,
   always-on repair toggles, run history.
 

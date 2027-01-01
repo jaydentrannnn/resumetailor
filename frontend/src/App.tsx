@@ -18,6 +18,7 @@ import { AppCommands } from "./components/shell/useAppCommands";
 import { TextContextMenu } from "./components/TextContextMenu";
 import { AppRail } from "./components/shell/AppRail";
 import { StatusBar } from "./components/shell/StatusBar";
+import { LaptopOnly } from "./state/serverMode";
 import { TabCloseNotice } from "./components/shell/TabCloseNotice";
 import { ToastProvider } from "./components/ui/Toast";
 import { RunPage } from "./pages/run/RunPage";
@@ -182,7 +183,9 @@ function Shell() {
                   </Routes>
                 </Suspense>
               </main>
-              <TabCloseNotice />
+              <LaptopOnly>
+                <TabCloseNotice />
+              </LaptopOnly>
               <StatusBar />
             </div>
           </div>

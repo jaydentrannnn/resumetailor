@@ -40,7 +40,7 @@ export function useLayoutEditSession() {
   useEffect(() => {
     let live = true;
     fetchConfig()
-      .then((cfg) => live && setDesktop(Boolean(cfg.desktop)))
+      .then((cfg) => live && setDesktop(Boolean(cfg.desktop && !cfg.server)))
       .catch(() => undefined);
     return () => {
       live = false;

@@ -1,3 +1,4 @@
+import { useServer } from "../../state/serverMode";
 import { useSearchParams } from "react-router-dom";
 import { CommandBar, Page, Tabs, TileLayout } from "../../components/ui";
 import { WIDE, useMediaQuery } from "../../lib/useMediaQuery";
@@ -42,12 +43,16 @@ function tabFor(requested: string | null): TabId {
 export function SettingsPage() {
   const wide = useMediaQuery(WIDE);
   const [params, setParams] = useSearchParams();
-  const tab = tabFor(params.get("tab"));
+  const server = useServer();
+  const requested = tabFor(params.get("tab"));
+  const tab = server && requested === "browser" ? "ai" : requested;
   // Simple view: the browser extension and AI agents tabs only when opened by link
   // (`?tab=browser`, `?tab=agents`).
   const { simple } = useUiMode();
   const linkOnly = new Set<string>(["browser", "agents"]);
-  const tabs = TABS.filter((t) => !simple || !linkOnly.has(t.id) || tab === t.id);
+  const tabs = TABS.filter(
+    (t) => !(server && t.id === "browser") && (!simple || !linkOnly.has(t.id) || tab === t.id),
+  );
   return (
     <Page width="wide" className="lg:-mb-12 lg:-mt-5">
       <CommandBar title="Settings" />

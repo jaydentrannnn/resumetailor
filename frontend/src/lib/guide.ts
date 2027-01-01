@@ -28,6 +28,8 @@ export interface GuideInputs {
   progress: Pick<ApplyProgress, "found" | "autofilled" | "sent_total">;
   /** The nightly run is on (`apply.enabled`). */
   nightly?: boolean;
+  /** This copy runs on a home server: forms are filled in the laptop app. */
+  server?: boolean;
 }
 
 export function guideSteps({
@@ -36,10 +38,11 @@ export function guideSteps({
   applyDone,
   progress,
   nightly = false,
+  server = false,
 }: GuideInputs): GuideStep[] {
   // "Finish setup" opens the first thing still missing, not the wizard's current step.
   const missing = setup.items.find((item) => !item.ok && !item.optional);
-  return [
+  const steps: GuideStep[] = [
     {
       id: "setup",
       title: "Finish setup",
@@ -61,7 +64,9 @@ export function guideSteps({
     {
       id: "apply_setup",
       title: "Set up applying",
-      detail: "Add the details application forms ask for, your job lists and a browser.",
+      detail: server
+        ? "Add the details postings are checked against, and your job lists."
+        : "Add the details application forms ask for, your job lists and a browser.",
       done: applyDone,
       to: "/welcome",
       action: "Set up applying",
@@ -86,19 +91,23 @@ export function guideSteps({
     {
       id: "send",
       title: "Send it and track replies",
-      detail: "A sent application moves to Tracker, where replies and interviews are kept.",
+      detail: server
+        ? "Fill and send ready applications in your laptop app. Each one then moves to Tracker here."
+        : "A sent application moves to Tracker, where replies and interviews are kept.",
       done: progress.sent_total > 0,
       to: "/tracker",
       action: "Open Tracker",
     },
-    // Offered once a first form has been filled, so the student knows what Fill does.
-    ...(progress.autofilled > 0 && !nightly
+    // Offered once a first form has been filled, so the student knows what Fill does
+    // (a server never fills: once it has found postings).
+    ...((server ? progress.found : progress.autofilled) > 0 && !nightly
       ? [
           {
             id: "nightly" as const,
             title: "Find jobs for me every night",
-            detail:
-              "Optional: each night the app finds new postings and tailors a resume for each, ready for you to Fill. It never fills or submits, and the app must be open or in the tray.",
+            detail: server
+              ? "Optional: each night the server finds new postings and tailors a resume for each, ready for your laptop app."
+              : "Optional: each night the app finds new postings and tailors a resume for each, ready for you to Fill. It never fills or submits, and the app must be open or in the tray.",
             done: false,
             to: "/applications?settings=1&reveal=nightly",
             action: "Turn on the nightly run",
@@ -107,6 +116,7 @@ export function guideSteps({
         ]
       : []),
   ];
+  return server ? steps.filter((step) => step.id !== "fill") : steps;
 }
 
 /** How far along the guide is, and the first step still open (the one to do next). */

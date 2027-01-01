@@ -19,6 +19,7 @@ import { describe } from "../../../lib/errors";
 import { GLOSSARY } from "../../../lib/glossary";
 import { announceTabsChanged } from "../../../lib/tabsChanged";
 import { useToast } from "../../../lib/toast";
+import { useServer } from "../../../state/serverMode";
 import { useConfirm } from "../../../state/confirmState";
 import { useRunState } from "../../../state/runState";
 
@@ -54,7 +55,8 @@ export function useDetailCommands(
   // pressed later from the status bar) never holds the next one's buttons.
   const [workingOn, setWorkingOn] = useState<ReadonlySet<string>>(() => new Set());
   const working = !!app && workingOn.has(app.source_job_id);
-  const next = app ? nextAction(app, openTabs) : "view";
+  const server = useServer();
+  const next = app ? nextAction(app, openTabs, !!app.archived_at, server) : "view";
   const withNewFiles = !!app && next === "fill" && canContinueWithNewFiles(app, openTabs);
 
   async function run(work: () => Promise<unknown>, failure: string) {

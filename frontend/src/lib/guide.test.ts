@@ -18,6 +18,22 @@ const doneIds = (over: Partial<GuideInputs> = {}) =>
     .map((step) => step.id);
 
 describe("getting started guide", () => {
+  it("leaves filling to the laptop app on a server, and can still be finished there", () => {
+    const steps = guideSteps(
+      inputs({ server: true, progress: { found: 2, autofilled: 0, sent_total: 1 } }),
+    );
+    expect(steps.map((step) => step.id)).toEqual([
+      "setup",
+      "tailor",
+      "apply_setup",
+      "find",
+      "send",
+      "nightly",
+    ]);
+    expect(steps[4].detail).toContain("laptop app");
+    expect(steps.map((step) => step.detail).join(" ")).not.toMatch(/browser|press Fill/);
+  });
+
   it("lists the six steps in the order a new student does them", () => {
     expect(guideSteps(inputs()).map((step) => step.id)).toEqual([
       "setup",

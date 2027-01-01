@@ -8,7 +8,8 @@ import {
   applicationStatusTone,
   hiringTone,
 } from "../../lib/applicationStatus";
-import { canMark, nextAction, retryAction } from "../../lib/applicationActions";
+import { useServer } from "../../state/serverMode";
+import { canMark, laptopStep, nextAction, retryAction } from "../../lib/applicationActions";
 import {
   canContinueFill,
   canContinueWithNewFiles,
@@ -46,7 +47,12 @@ const retryVariant = (status: string): ButtonVariant =>
   applicationStatusTone(status) === "failed" ? "danger" : "plain";
 
 /** The row's overflow menu: files, links and every action that is not the primary one. */
-function rowMenu(row: ApplicationRow, archived: boolean, actions: TableActions): MenuItem[] {
+function rowMenu(
+  row: ApplicationRow,
+  archived: boolean,
+  actions: TableActions,
+  server: boolean,
+): MenuItem[] {
   const { busy, openTabs } = actions;
   // Prepare/Fill actions run beside other tasks; only this row's own task blocks them. So
   // do Archive, Restore and Undo: the server refuses only a row a task holds, and every
@@ -85,29 +91,31 @@ function rowMenu(row: ApplicationRow, archived: boolean, actions: TableActions):
       action: () => actions.retailor([row]),
       description: workflowNote || undefined,
     });
-  const tabOpen = !!row.fill?.browser_target_id && !isTabClosed(row, openTabs);
-  if (tabOpen) items.push({ label: "Open application tab", action: () => actions.focusTab(row) });
-  if (canContinueFill(row, openTabs))
-    items.push({
-      label: "Continue fill",
-      disabled: workflowOff || !canFillAfterReview(row),
-      description: workflowNote || undefined,
-      action: () => actions.start("fill", [row.source_job_id], "continue"),
-    });
-  if (canContinueWithNewFiles(row, openTabs))
-    items.push({
-      label: "Start over in a new tab",
-      disabled: workflowOff,
-      description: workflowNote || undefined,
-      action: () => actions.reopen([row]),
-    });
-  if (canReopenFill(row))
-    items.push({
-      label: "Start over",
-      disabled: workflowOff,
-      description: workflowNote || undefined,
-      action: () => actions.reopen([row]),
-    });
+  if (!server) {
+    const tabOpen = !!row.fill?.browser_target_id && !isTabClosed(row, openTabs);
+    if (tabOpen) items.push({ label: "Open application tab", action: () => actions.focusTab(row) });
+    if (canContinueFill(row, openTabs))
+      items.push({
+        label: "Continue fill",
+        disabled: workflowOff || !canFillAfterReview(row),
+        description: workflowNote || undefined,
+        action: () => actions.start("fill", [row.source_job_id], "continue"),
+      });
+    if (canContinueWithNewFiles(row, openTabs))
+      items.push({
+        label: "Start over in a new tab",
+        disabled: workflowOff,
+        description: workflowNote || undefined,
+        action: () => actions.reopen([row]),
+      });
+    if (canReopenFill(row))
+      items.push({
+        label: "Start over",
+        disabled: workflowOff,
+        description: workflowNote || undefined,
+        action: () => actions.reopen([row]),
+      });
+  }
   // Any unfinished row, a filling one too: the server stops its task first (audit #2).
   if (canMark(row)) {
     items.push({
@@ -157,7 +165,9 @@ function RowAction({
   const reason = needsYou ? reviewReason(row) : null;
   const retryLabel = retryAction(row, archived);
   const blocked = !archived && !!readyBlockLabel(row);
-  const kind = nextAction(row, openTabs, archived);
+  const server = useServer();
+  const handoff = server && laptopStep(row);
+  const kind = nextAction(row, openTabs, archived, server);
   // The primary action is left out of the menu; Review stays one menu item away
   // when Continue or Start over takes its place.
   const primaryLabel =
@@ -172,11 +182,17 @@ function RowAction({
     ...(kind === "continue" || kind === "reopen"
       ? [{ label: "Review", action: () => navigate(actions.detail(row, "review")) }]
       : []),
-    ...rowMenu(row, archived, actions).filter((item) => item.label !== primaryLabel),
+    ...rowMenu(row, archived, actions, server).filter((item) => item.label !== primaryLabel),
   ];
   const needsBrowser = "The browser isn't available — see Apply settings";
   let primary: ReactNode;
-  if (kind === "continue")
+  if (handoff)
+    primary = (
+      <Link to={actions.detail(row)} className="rt-link text-right text-xs whitespace-normal">
+        {handoff}
+      </Link>
+    );
+  else if (kind === "continue")
     primary = (
       <button
         type="button"

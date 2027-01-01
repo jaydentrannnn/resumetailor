@@ -27,6 +27,7 @@ import {
   SummaryStep,
   ToolsStep,
 } from "./OnboardingSteps";
+import { useServer } from "../../state/serverMode";
 import type { StepNav } from "./StepFrame";
 
 /**
@@ -37,6 +38,7 @@ import type { StepNav } from "./StepFrame";
  * when leaving a step.
  */
 export function OnboardingPage() {
+  const server = useServer();
   const toast = useToast();
   const navigate = useNavigate();
   const { confirm } = useConfirm();
@@ -191,7 +193,11 @@ export function OnboardingPage() {
               <div key={n}>
                 <p className="mb-2 px-1 text-xs font-medium text-ink-muted">{STAGE_TITLES[n]}</p>
                 <Stepper
-                  steps={steps.map((s) => ({ ...s, skipped: skippedSteps.includes(s.id) }))}
+                  steps={steps.map((s) => ({
+                    ...s,
+                    label: server && s.id === "apply_tools" ? "Job lists" : s.label,
+                    skipped: skippedSteps.includes(s.id),
+                  }))}
                   current={current - offset}
                   label={`${STAGE_TITLES[n]} steps`}
                   orientation={wide ? "vertical" : "horizontal"}

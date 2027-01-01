@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRunState } from "../../state/runState";
 import { fetchLocalModels, fetchSecretState, type SecretState } from "../../api";
 import {
   customCredentialName,
@@ -13,15 +14,21 @@ export function useModelConnection(
   selection: ModelSelection,
   secrets: SecretState[],
 ) {
-  const [local, setLocal] = useState<{ reachable: boolean; models: string[] } | null>(null);
+  const { config } = useRunState();
+  const [local, setLocal] = useState<{
+    reachable: boolean;
+    models: string[];
+    detail?: string;
+  } | null>(null);
   const [custom, setCustom] = useState<SecretState | null>(null);
-  const provider = selectionProvider(selection);
+  const provider = selectionProvider(selection, config);
   const { provider: id, api_format, base_url } = selection;
-  const vertex = useVertexConnection(id === "vertex_ai");
+  const vertex = useVertexConnection(!!provider && id === "vertex_ai");
+  const listModels = !!provider && (id === "ollama" || id === "lmstudio");
   useEffect(() => {
     let live = true;
     setLocal(null);
-    if (id === "ollama" || id === "lmstudio") {
+    if (listModels) {
       fetchLocalModels(id)
         .then((res) => {
           if (live) setLocal(res);
@@ -33,7 +40,7 @@ export function useModelConnection(
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, listModels, secrets]);
   useEffect(() => {
     let live = true;
     setCustom(null);
@@ -58,5 +65,11 @@ export function useModelConnection(
           (name) => secrets.find((s) => s.name === name) ?? { name, set: false, source: null },
         );
   const needsKey = id !== "custom" && !!provider?.keys.length && !keys.some((key) => key.set);
-  return { provider, local, keys, needsKey, vertex: id === "vertex_ai" ? vertex : null };
+  return {
+    provider,
+    local,
+    keys,
+    needsKey,
+    vertex: provider && id === "vertex_ai" ? vertex : null,
+  };
 }

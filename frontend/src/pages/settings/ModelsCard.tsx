@@ -32,7 +32,7 @@ export function ModelsCard({
   className?: string;
   description?: ReactNode;
 }) {
-  const { settingsLoaded, settings, setSettings } = useRunState();
+  const { config, settingsLoaded, settings, setSettings } = useRunState();
   const showAdvanced = settings.ai_advanced_enabled ?? true;
   const queue = useModelQueue();
   const toggle = (on: boolean) => {
@@ -67,8 +67,14 @@ export function ModelsCard({
           <ModelRow model={heavy} queue={queue} />
         )}
       </fieldset>
-      {[light, heavy].some((m) => m.selection.provider === "vertex_ai") && (
-        <VertexConnectionPanel />
+      {config?.server ? (
+        <p className="mt-2 text-xs text-ink-muted">
+          For Google models, use a Gemini API key. Google sign-in works only in the laptop app.
+        </p>
+      ) : (
+        [light, heavy].some((m) => m.selection.provider === "vertex_ai") && (
+          <VertexConnectionPanel />
+        )
       )}
       {advanced && showAdvanced && (
         <div className="mt-4 border-t border-line pt-4">

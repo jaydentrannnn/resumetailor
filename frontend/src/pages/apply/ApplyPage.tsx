@@ -160,7 +160,7 @@ export function ApplyPage() {
       {/* Before applying is set up and before anything is found, the empty state's
           "Set up applying" already says this; the list of blanks waits for a posting. */}
       {(applyDone !== false || anyPosting) && <ProfileGapsNotice gaps={profileGaps} />}
-      {!browserUsable && readyCount > 0 && (
+      {!config?.server && !browserUsable && readyCount > 0 && (
         <AttentionRow
           label="Browser"
           action={
@@ -189,13 +189,15 @@ export function ApplyPage() {
           lastChecked={op.daily?.scheduler?.last_started_at}
           onFind={find}
           reviewBulk={
-            <ReviewToolbar
-              {...flags}
-              selected={review.selectedRows}
-              openTabs={openTabs}
-              onContinue={(ids) => actions.start("fill", ids, "continue")}
-              onReopen={actions.reopen}
-            />
+            !config?.server && (
+              <ReviewToolbar
+                {...flags}
+                selected={review.selectedRows}
+                openTabs={openTabs}
+                onContinue={(ids) => actions.start("fill", ids, "continue")}
+                onReopen={actions.reopen}
+              />
+            )
           }
           progress={{
             tools: (

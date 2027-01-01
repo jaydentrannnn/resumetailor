@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApplicationRow } from "../api";
-import { bulkMarkable, canMark, nextAction } from "./applicationActions";
+import { bulkMarkable, canMark, laptopStep, nextAction } from "./applicationActions";
 
 const row = (status: string, patch: Partial<ApplicationRow> = {}): ApplicationRow =>
   ({
@@ -15,6 +15,37 @@ const row = (status: string, patch: Partial<ApplicationRow> = {}): ApplicationRo
   }) as ApplicationRow;
 
 const tab = { browser_target_id: "t1" } as ApplicationRow["fill"];
+
+describe("on a home server", () => {
+  const link = (patch: object) =>
+    ({ run_id: "run-1", taken_at: "2027-01-01T00:00:00Z", other_status: "", ...patch }) as never;
+
+  it("sends a ready row to the laptop app instead of offering Fill", () => {
+    expect(laptopStep(row("ready"))).toBe("Fill it in your laptop app");
+    const blocked = row("ready", {
+      preparation_eligible: false,
+      preparation_reasons: ["resume_missing"],
+    });
+    expect(laptopStep(blocked)).toBeNull();
+    expect(nextAction(blocked, null, false, true)).toBe("review");
+    expect(nextAction(row("ready"), null, false, true)).toBe("view");
+    expect(nextAction(row("awaiting_review", { fill: tab }), new Set(["t1"]), false, true)).toBe(
+      "view",
+    );
+    expect(nextAction(row("screened_in", { job_id: null }), null, false, true)).toBe("prepare");
+  });
+
+  it("says a taken row is on the laptop, and where it stands there", () => {
+    expect(laptopStep(row("ready", { link: link({}) }))).toBe("On your laptop");
+    expect(laptopStep(row("ready", { link: link({ other_status: "awaiting_review" }) }))).toMatch(
+      /^On your laptop · (?!awaiting_review)/,
+    );
+    // A newer run here is offered to the laptop again.
+    expect(laptopStep(row("ready", { link: link({ run_id: "old" }) }))).toBe(
+      "Fill it in your laptop app",
+    );
+  });
+});
 
 describe("nextAction", () => {
   it.each([

@@ -1,3 +1,4 @@
+import { useServer } from "../../state/serverMode";
 import type { ReactNode } from "react";
 import type { ApplicantProfile } from "../../api";
 import { DateParts } from "../../components/DateParts";
@@ -39,6 +40,8 @@ export function ProfileField({
   /** Text of a select's empty option when something answers it ("Auto from visa: Yes"). */
   blankLabel?: string;
 }) {
+  const server = useServer();
+  if (server && name === "workday_password") return null;
   const value = ctx.draft[name];
   const id = `pf-${name}`;
   const error = ctx.errors[name];

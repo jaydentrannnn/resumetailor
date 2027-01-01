@@ -22,7 +22,7 @@ export function useRoleModel(role: ModelRole, secrets: SecretState[]) {
   const { settings, setSettings, settingsLoaded } = useRunState();
   const selection = modelsFor(settings)[role];
   const connection = useModelConnection(role, selection, secrets);
-  const ready = selectionReady(selection);
+  const ready = !!connection.provider && selectionReady(selection);
   const { check, retest } = useModelCheck(
     role,
     settings,

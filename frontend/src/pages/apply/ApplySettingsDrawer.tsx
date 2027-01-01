@@ -123,9 +123,10 @@ export function ApplySettingsDrawer({
               />
             </div>
             <p className="mt-1 text-xs text-ink-muted">
-              It finds new postings and tailors your resume for each. It never fills or submits;
-              that only happens when you press Fill. The app must be open (or in the tray); a run
-              missed while it was closed starts when it next opens.
+              It finds new postings and tailors your resume for each.{" "}
+              {config?.server
+                ? "You fill the forms in your laptop app."
+                : "It never fills or submits; that only happens when you press Fill. The app must be open (or in the tray); a run missed while it was closed starts when it next opens."}
             </p>
             <fieldset className="mt-3 grid gap-4 sm:grid-cols-2" disabled={!apply.enabled}>
               <label className="block">
@@ -190,169 +191,175 @@ export function ApplySettingsDrawer({
           />
         </Section>
 
-        <FullOnly keep={answersChanged}>
-          <Section title="Answering questions">
-            <AnswerPreferences />
-          </Section>
-        </FullOnly>
+        {!config?.server && (
+          <>
+            <FullOnly keep={answersChanged}>
+              <Section title="Answering questions">
+                <AnswerPreferences />
+              </Section>
+            </FullOnly>
 
-        <FullOnly keep={fillingChanged}>
-          <Section title="Filling">
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="block">
-                Parallel fills{" "}
-                <input
-                  className="field mx-1 inline-block w-16"
-                  type="number"
-                  min={1}
-                  max={4}
-                  aria-label="Parallel fills"
-                  value={apply.max_parallel_fills}
-                  onChange={(e) =>
-                    patch({
-                      max_parallel_fills: Math.min(4, Math.max(1, Number(e.target.value) || 1)),
-                    })
-                  }
-                />
-              </label>
-              <p className="text-xs text-ink-muted">
-                Tabs filled at once. More tabs raise the chance of bot checks.
-              </p>
-            </div>
-            <ComeBackSetting
-              on={apply.come_back_stuck}
-              minutes={apply.come_back_after_min}
-              onChange={patch}
-            />
-          </Section>
-        </FullOnly>
-
-        <FullOnly keep={apply.auto_submit_enabled}>
-          <Section title="Auto-submit">
-            <label className="flex items-center gap-2.5 font-medium">
-              <Switch
-                checked={apply.auto_submit_enabled}
-                onChange={(on) => void toggleAutoSubmit(on)}
-              />
-              Submit verified forms without stopping for review
-            </label>
-            <fieldset className="mt-3" disabled={!apply.auto_submit_enabled}>
-              <legend className="text-xs text-ink-muted">
-                Only on these platforms (Workday always stops for review)
-              </legend>
-              <div className="mt-1 grid grid-cols-2 gap-1">
-                {AUTO_SUBMIT_ATS.map((ats) => (
-                  <label key={ats.id} className="flex items-center gap-2">
+            <FullOnly keep={fillingChanged}>
+              <Section title="Filling">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="block">
+                    Parallel fills{" "}
                     <input
-                      type="checkbox"
-                      checked={allowed.has(ats.id)}
+                      className="field mx-1 inline-block w-16"
+                      type="number"
+                      min={1}
+                      max={4}
+                      aria-label="Parallel fills"
+                      value={apply.max_parallel_fills}
                       onChange={(e) =>
                         patch({
-                          auto_submit_ats: e.target.checked
-                            ? [...apply.auto_submit_ats, ats.id]
-                            : apply.auto_submit_ats.filter((a) => a.toLowerCase() !== ats.id),
+                          max_parallel_fills: Math.min(4, Math.max(1, Number(e.target.value) || 1)),
                         })
                       }
                     />
-                    {ats.label}
                   </label>
-                ))}
-              </div>
-            </fieldset>
-            {apply.auto_submit_enabled && allowed.size === 0 && (
-              <p className="mt-2 text-xs text-attn">
-                No platform is ticked, so every application still stops for your review.
-              </p>
-            )}
-            <fieldset
-              className="mt-3 grid gap-3 border-t border-line pt-3 disabled:opacity-50 sm:grid-cols-2"
-              disabled={!apply.auto_submit_enabled}
-            >
-              <legend className="text-xs font-medium">Limits on automatic submits</legend>
-              <label className="block">
-                <span className="mb-1 block">Each Fill: at most</span>
-                <input
-                  className="field w-full"
-                  type="number"
-                  min={0}
-                  max={500}
-                  aria-label="Automatic submits per Fill"
-                  value={apply.auto_submit_max_per_run}
-                  onChange={(e) =>
-                    patch({ auto_submit_max_per_run: Math.max(0, Number(e.target.value) || 0) })
-                  }
+                  <p className="text-xs text-ink-muted">
+                    Tabs filled at once. More tabs raise the chance of bot checks.
+                  </p>
+                </div>
+                <ComeBackSetting
+                  on={apply.come_back_stuck}
+                  minutes={apply.come_back_after_min}
+                  onChange={patch}
                 />
-                <span className="text-xs text-ink-muted">
-                  ({autoSubmitCapLabel(apply.auto_submit_max_per_run)})
-                </span>
-              </label>
-              <label className="block">
-                <span className="mb-1 block">Any 24 hours, all sites: at most</span>
-                <input
-                  className="field w-full"
-                  type="number"
-                  min={0}
-                  max={500}
-                  aria-label="Automatic submits per 24 hours"
-                  value={apply.auto_submit_max_per_day}
-                  onChange={(e) =>
-                    patch({ auto_submit_max_per_day: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block">Any 24 hours, one company: at most</span>
-                <input
-                  className="field w-full"
-                  type="number"
-                  min={0}
-                  max={50}
-                  aria-label="Automatic submits per company per 24 hours"
-                  value={apply.auto_submit_max_per_company_per_day}
-                  onChange={(e) =>
-                    patch({
-                      auto_submit_max_per_company_per_day: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                />
-              </label>
-            </fieldset>
-            <p className="mt-2 text-sm font-medium" aria-live="polite">
-              {autoSubmitSummary(apply)}
-            </p>
-            <p className="mt-2 text-xs text-ink-muted">
-              Forms over a limit, and possible duplicates of something you already applied to, wait
-              for your review instead. Automatic submits are spaced 20–90 seconds apart.
-            </p>
-          </Section>
-        </FullOnly>
+              </Section>
+            </FullOnly>
 
-        <FullOnly>
-          <Section title="AI models">
-            <p className="text-xs text-ink-muted">
-              {GLOSSARY.heavyModel.label}:{" "}
-              <span className="font-mono text-ink">
-                {selectionLabel(modelsFor(settings).heavy, config)}
-              </span>
-              ; {GLOSSARY.lightModel.label}:{" "}
-              <span className="font-mono text-ink">{tailorModelLabel(settings, config)}</span>.{" "}
-              <Link className="rt-link" to="/settings?tab=ai" onClick={onClose}>
-                Change in Settings
-              </Link>
-            </p>
-          </Section>
-        </FullOnly>
+            <FullOnly keep={apply.auto_submit_enabled}>
+              <Section title="Auto-submit">
+                <label className="flex items-center gap-2.5 font-medium">
+                  <Switch
+                    checked={apply.auto_submit_enabled}
+                    onChange={(on) => void toggleAutoSubmit(on)}
+                  />
+                  Submit verified forms without stopping for review
+                </label>
+                <fieldset className="mt-3" disabled={!apply.auto_submit_enabled}>
+                  <legend className="text-xs text-ink-muted">
+                    Only on these platforms (Workday always stops for review)
+                  </legend>
+                  <div className="mt-1 grid grid-cols-2 gap-1">
+                    {AUTO_SUBMIT_ATS.map((ats) => (
+                      <label key={ats.id} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={allowed.has(ats.id)}
+                          onChange={(e) =>
+                            patch({
+                              auto_submit_ats: e.target.checked
+                                ? [...apply.auto_submit_ats, ats.id]
+                                : apply.auto_submit_ats.filter((a) => a.toLowerCase() !== ats.id),
+                            })
+                          }
+                        />
+                        {ats.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {apply.auto_submit_enabled && allowed.size === 0 && (
+                  <p className="mt-2 text-xs text-attn">
+                    No platform is ticked, so every application still stops for your review.
+                  </p>
+                )}
+                <fieldset
+                  className="mt-3 grid gap-3 border-t border-line pt-3 disabled:opacity-50 sm:grid-cols-2"
+                  disabled={!apply.auto_submit_enabled}
+                >
+                  <legend className="text-xs font-medium">Limits on automatic submits</legend>
+                  <label className="block">
+                    <span className="mb-1 block">Each Fill: at most</span>
+                    <input
+                      className="field w-full"
+                      type="number"
+                      min={0}
+                      max={500}
+                      aria-label="Automatic submits per Fill"
+                      value={apply.auto_submit_max_per_run}
+                      onChange={(e) =>
+                        patch({ auto_submit_max_per_run: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                    />
+                    <span className="text-xs text-ink-muted">
+                      ({autoSubmitCapLabel(apply.auto_submit_max_per_run)})
+                    </span>
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block">Any 24 hours, all sites: at most</span>
+                    <input
+                      className="field w-full"
+                      type="number"
+                      min={0}
+                      max={500}
+                      aria-label="Automatic submits per 24 hours"
+                      value={apply.auto_submit_max_per_day}
+                      onChange={(e) =>
+                        patch({ auto_submit_max_per_day: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block">Any 24 hours, one company: at most</span>
+                    <input
+                      className="field w-full"
+                      type="number"
+                      min={0}
+                      max={50}
+                      aria-label="Automatic submits per company per 24 hours"
+                      value={apply.auto_submit_max_per_company_per_day}
+                      onChange={(e) =>
+                        patch({
+                          auto_submit_max_per_company_per_day: Math.max(
+                            0,
+                            Number(e.target.value) || 0,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                </fieldset>
+                <p className="mt-2 text-sm font-medium" aria-live="polite">
+                  {autoSubmitSummary(apply)}
+                </p>
+                <p className="mt-2 text-xs text-ink-muted">
+                  Forms over a limit, and possible duplicates of something you already applied to,
+                  wait for your review instead. Automatic submits are spaced 20–90 seconds apart.
+                </p>
+              </Section>
+            </FullOnly>
 
-        <Section title="Browser" aside={<ConnectionStatus view={browser} />}>
-          <BrowserPicker
-            status={browserStatus}
-            view={browser}
-            selected={apply.browser ?? null}
-            onSelect={(id) => patch({ browser: id })}
-            launch={launch}
-          />
-        </Section>
+            <FullOnly>
+              <Section title="AI models">
+                <p className="text-xs text-ink-muted">
+                  {GLOSSARY.heavyModel.label}:{" "}
+                  <span className="font-mono text-ink">
+                    {selectionLabel(modelsFor(settings).heavy, config)}
+                  </span>
+                  ; {GLOSSARY.lightModel.label}:{" "}
+                  <span className="font-mono text-ink">{tailorModelLabel(settings, config)}</span>.{" "}
+                  <Link className="rt-link" to="/settings?tab=ai" onClick={onClose}>
+                    Change in Settings
+                  </Link>
+                </p>
+              </Section>
+            </FullOnly>
 
+            <Section title="Browser" aside={<ConnectionStatus view={browser} />}>
+              <BrowserPicker
+                status={browserStatus}
+                view={browser}
+                selected={apply.browser ?? null}
+                onSelect={(id) => patch({ browser: id })}
+                launch={launch}
+              />
+            </Section>
+          </>
+        )}
         <Section title="Notifications">
           {notify.supported ? (
             <label className="flex items-center gap-2.5">

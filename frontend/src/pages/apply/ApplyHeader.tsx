@@ -1,5 +1,6 @@
 import type { ApplySettings } from "../../api";
 import { Link } from "react-router-dom";
+import { LaptopOnly } from "../../state/serverMode";
 import { AutomationSwitch } from "../../components/AutomationSwitch";
 import { Button, buttonClass, CommandBar } from "../../components/ui";
 import { nightlyRunLabel, SOURCES_PATH } from "../../lib/applyPage";
@@ -39,10 +40,12 @@ export function ApplyHeader({
       }
       actions={
         <>
-          <ConnectionStatus view={browser} />
-          <FullOnly keep={apply.enabled || apply.auto_submit_enabled}>
-            <AutomationSwitch />
-          </FullOnly>
+          <LaptopOnly>
+            <ConnectionStatus view={browser} />
+            <FullOnly keep={apply.enabled || apply.auto_submit_enabled}>
+              <AutomationSwitch />
+            </FullOnly>
+          </LaptopOnly>
           <FullOnly>
             <Link className={buttonClass("plain", "sm")} to={SOURCES_PATH}>
               Job sources

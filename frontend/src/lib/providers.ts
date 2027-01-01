@@ -1,4 +1,4 @@
-import type { ApplySettings } from "../api";
+import type { AppConfig, ApplySettings } from "../api";
 
 /** Plain-language descriptions of the model profiles a student chooses between. */
 export interface ProviderInfo {
@@ -93,14 +93,28 @@ export const PROVIDERS: ProviderInfo[] = [
   },
 ];
 
-export function providerInfo(id: string): ProviderInfo | undefined {
-  return PROVIDERS.find((p) => p.id === id);
+/** Plain Ollama can point straight at the hosted API. Keep its saved provider id. */
+export function providersFor(config?: AppConfig | null): ProviderInfo[] {
+  if (!config) return PROVIDERS;
+  const hosted = /^https:\/\/ollama\.com(?:\/|$)/i.test(config.ollama_base_url);
+  const cloud = PROVIDERS.find((p) => p.id === "ollama-cloud")!;
+  return PROVIDERS.map((p) =>
+    hosted && p.id === "ollama" ? { ...cloud, id: "ollama", name: "Ollama (hosted)" } : p,
+  ).filter((p) => !config.server || (!p.local && p.id !== "vertex_ai"));
+}
+
+export function providerInfo(id: string, config?: AppConfig | null): ProviderInfo | undefined {
+  return providersFor(config).find((p) => p.id === id);
 }
 
 /** Where `model` on provider `id` sends the resume: an Ollama `:cloud` model leaves the machine. */
-export function privacyFor(id: string, model: string): string | undefined {
+export function privacyFor(
+  id: string,
+  model: string,
+  config?: AppConfig | null,
+): string | undefined {
   if (id === "ollama" && /[:-]cloud$/.test(model)) return sentTo("Ollama");
-  return providerInfo(id)?.privacy;
+  return providerInfo(id, config)?.privacy;
 }
 
 /** Readable names for the savable key slots. */

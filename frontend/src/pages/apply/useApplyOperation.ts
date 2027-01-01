@@ -26,6 +26,7 @@ import { pollSignature, shouldRefreshTables } from "../../lib/applyPoll";
 import { exclusiveTaskRunning, heldIds, waitingIds } from "../../lib/applyPage";
 import { browserView } from "../../lib/browserState";
 import { useToast } from "../../lib/toast";
+import { useServer } from "../../state/serverMode";
 import type { OperationControl } from "./OperationBanner";
 
 export const ACTIVE_STATES = ["queued", "running", "paused"];
@@ -91,11 +92,13 @@ export function useApplyOperation({
   const wakePollRef = useRef<() => void>(() => {});
   const wake = useCallback(() => wakePollRef.current(), []);
 
+  const server = useServer();
   const checkBrowser = useCallback(() => {
+    if (server) return;
     getBrowserStatus()
       .then(setBrowserStatus)
       .catch(() => {});
-  }, []);
+  }, [server]);
   // The open-tabs poll notices the browser opening or closing; a task starting or ending
   // may have launched it.
   const operationStates = operations.map((op) => op.state).join(",");
