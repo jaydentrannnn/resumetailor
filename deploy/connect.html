@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Open ResumeTailor</title>
+<style>
+  body { max-width: 26rem; margin: 12vh auto; padding: 1rem; font: 1rem/1.6 system-ui; }
+  input, button { font: inherit; padding: .5rem; margin: .5rem 0; }
+  input { width: 95%; }
+</style>
+<h1>Open ResumeTailor</h1>
+<form>
+  <label>Paste your home server connection code
+    <input type="password" required autocomplete="off">
+  </label>
+  <button>Sign in</button>
+  <p role="alert"></p>
+</form>
+<script>
+  // Keep the code, the Access credentials and the token out of URLs and proxy logs.
+  document.querySelector("form").onsubmit = event => {
+    event.preventDefault()
+    const field = document.querySelector("input")
+    const code = field.value.trim()
+    field.value = ""
+    try {
+      if (!code.startsWith("rtlink1.") || location.protocol !== "https:") throw Error()
+      const {u, t} = JSON.parse(atob(code.slice(8).replaceAll("-", "+").replaceAll("_", "/")))
+      if (u !== location.origin || !/^[a-f0-9]{64}$/.test(t)) throw Error()
+      document.cookie = "rt_session=" + t + "; Secure; SameSite=Strict; Path=/"
+      location.replace("/")
+    } catch {
+      document.querySelector("[role=alert]").textContent = "Check the address and copy the whole code again."
+    }
+  }
+</script>
+</html>

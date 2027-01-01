@@ -1,0 +1,51 @@
+# One project per person. Only the host scripts set these variables.
+services:
+  app:
+    image: ${RT_IMAGE:?}
+    pull_policy: never
+    user: "1000:1000"
+    restart: unless-stopped
+    stop_grace_period: 45s
+    mem_limit: 1024m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=384m,mode=1777
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # The desktop startup message contains a sign-in URL. Keep it out of Docker logs.
+    command: [sh, -c, "exec uvicorn resume_tailor.web.app:app --host 0.0.0.0 --port 8080 --no-access-log >/dev/null"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    ports:
+      - "127.0.0.1:${RT_PORT:?}:8080"
+    env_file:
+      - ${RT_PERSON:?}/secrets
+    environment:
+      RESUME_TAILOR_ROLE: server
+      RESUME_TAILOR_PDF_BACKEND: soffice
+      RESUME_TAILOR_CACHE_DIR: /app/cache
+      RESUME_TAILOR_SECRETS_BACKEND: file
+      RESUME_TAILOR_ALLOWED_HOSTS: ${RT_HOST:?}
+      OLLAMA_BASE_URL: https://ollama.com/v1
+    volumes:
+      - ${RT_PERSON:?}/data:/app/data
+      - ${RT_PERSON:?}/templates:/app/templates
+      - ${RT_PERSON:?}/output:/app/output
+      - ${RT_PERSON:?}/cache:/app/cache
+      - ./connect.html:/app/frontend/dist/connect.html:ro
+    networks: [private]
+networks:
+  private:
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: rt-${RT_PORT:?}
