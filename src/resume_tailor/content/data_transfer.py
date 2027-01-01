@@ -27,6 +27,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 from resume_tailor import config, workspace
+from resume_tailor.content import stored_paths
 from resume_tailor.storage import db
 
 FORMAT = "resumetailor-export"
@@ -258,6 +259,7 @@ def import_zip(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as src_member, target.open("wb") as dest:
                     shutil.copyfileobj(src_member, dest)
+        stored_paths.rebase(entry.id)
         return entry
     finally:
         if should_close:
