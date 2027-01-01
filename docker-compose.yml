@@ -38,6 +38,8 @@ services:
       # A Chromium browser you start on the host with --remote-debugging-port=9222
       # (the container can't start it); Playwright connects over CDP.
       CHROME_CDP_URL: ${CHROME_CDP_URL:-http://host.docker.internal:9222}
+    # The app runs as uid 1000. On Linux, folders an older image made belong to root; once:
+    #   sudo chown -R 1000:1000 data templates output
     volumes:
       - ./data:/app/data
       - ./templates:/app/templates
