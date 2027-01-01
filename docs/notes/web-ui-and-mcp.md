@@ -1214,3 +1214,12 @@ Stage 1 of "one app with accounts". Several people share one process, so the que
 - **`accounts/fence.py`** (a Python audit hook) refuses any other file under the storage folders. It is a net for a mistake nobody has found, not the boundary: C libraries and other programs are not seen by it. Cost: one `realpath` per opened file, on servers only.
 
 Checked on a Linux container with the fake model: three people tailoring at once, the server killed halfway and started again; each job finished for its owner, and nobody's words were in another's folders or in the log. Known limits for later stages: custom model addresses are still allowed, a template with a huge loop can keep one processor busy, and a page-fit measurement over 100 s would be cut off behind Cloudflare.
+
+**The wrong-person tests (2027-01-01).** `tests/accounts/` seeds two people with the same
+profile ids and tries all 255 API routes as the wrong one: the other person's ids, paths into
+their folders, imported profiles that name their files, background work, the laptop link and
+MCP. The route list is the app's own, so a new route without a case fails. Nothing crossed
+over. What broke was how a refusal looked: an imported profile could name another person's PDF
+as its transcript (refused by the file check, but the page failed), and a bad template tag or
+a profile name over 80 characters was a 500. Still open: no outside security review has been
+done. Do that before anyone but the owner gets an account.
