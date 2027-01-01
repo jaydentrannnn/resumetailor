@@ -617,6 +617,18 @@ def test_a_missing_description_file_holds_up_only_its_own_posting(linked):
     assert store.get("fine").link.server_id == "remote"
 
 
+def test_what_was_sent_reaches_the_server_wherever_it_came_from(linked):
+    """The server reads the job mail, so it has to know these."""
+    add("own", "submitted", ["ready"], source="tailor", jd_text_path="C:/nowhere/jd.txt")
+    add("waiting", "ready", source="tailor")
+    add("closed", "skipped", source="list")
+    assert not laptop.sync_once().message
+    laptop.sync_once()
+    sent = [p for path, b in linked.requests if path == "postings" for p in b["postings"]]
+    assert [(p["laptop_id"], p["jd_text"], p["prepare"]) for p in sent] == [("own", "", False)]
+    assert list(linked.applied.values()) == ["ready", "submitted"]
+
+
 def test_a_server_error_about_one_bundle_is_not_an_outage(linked, monkeypatch):
     assert Problem("unreachable").ends_pass and not Problem("error").ends_pass
     for code, ends in ((500, False), (502, True), (530, True)):
@@ -684,7 +696,8 @@ def test_taking_a_run_already_here_links_the_row(linked):
         ("awaiting_review", "skipped", "awaiting_review"),
         ("awaiting_review", "screened_out", "awaiting_review"),
         ("ready", "skipped", "skipped"),
-        ("interview", "rejected", "interview"),
+        ("interview", "rejected", "rejected"),
+        ("rejected", "submitted", "rejected"),
         ("filling", "submitted", "filling"),
     ],
 )

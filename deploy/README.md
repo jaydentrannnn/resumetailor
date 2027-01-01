@@ -260,10 +260,11 @@ version as the laptop app, or a newer one.
 
 1. On the laptop, close ResumeTailor completely.
 2. On the laptop, open **Terminal**. Pack your files and send them. Saved passwords
-   and sign-in files stay on the laptop.
+   and sign-in files stay on the laptop. So do old copies of your application details:
+   early versions of the app kept the Workday password in them.
 
    ```powershell
-   tar -czf "$HOME\rt-copy.tgz" --exclude secrets.enc --exclude .secret_key --exclude .session_token --exclude .server_url --exclude .server.lock --exclude server_link.json --exclude extensions.json --exclude tailor_queue -C "$env:LOCALAPPDATA\ResumeTailorData" data templates output
+   tar -czf "$HOME\rt-copy.tgz" --exclude secrets.enc --exclude .secret_key --exclude .session_token --exclude .server_url --exclude .server.lock --exclude server_link.json --exclude extensions.json --exclude tailor_queue --exclude "applicant_profile.*.json" -C "$env:LOCALAPPDATA\ResumeTailorData" data templates output
    scp "$HOME\rt-copy.tgz" YOUR-NAME@machine.network.ts.net:
    ```
 

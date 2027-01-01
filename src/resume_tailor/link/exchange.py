@@ -135,7 +135,9 @@ def _says_more(row: Application, status: str) -> bool:
     if row.status in {"filling", status} or pending(row):
         return False
     if _RANK.get(status, 0) >= _RANK["submitted"]:  # a fact, e.g. from a confirmation email
-        return _RANK[status] > _RANK.get(row.status, -1)
+        # Nothing is pending, so the server has weighed this row's own answer already:
+        # of two employer's answers its one is the later.
+        return _RANK[status] >= _RANK.get(row.status, -1)
     # A screened-out posting stays so on the server until the Prepare asked for starts.
     return (
         status == "skipped" or (status == "screened_out" and not row.link.requested_at)
@@ -201,8 +203,26 @@ def results(remote: Remote) -> None:
         rows = again
 
 
+def _unasked(row: Application) -> bool:
+    """Whether the server should hear of this row by itself: a capture, which it prepares at
+    night, and anything sent, since the server reads the job mail about it."""
+    if row.capture_stub or (row.link and row.link.server_id):
+        return False
+    return (
+        _was_sent(row)
+        or row.source == "extension"
+        or any(ref.source == "extension" for ref in row.source_refs)
+    )
+
+
+def _was_sent(row: Application) -> bool:
+    return _RANK.get(row.status, 0) >= _RANK["submit_unconfirmed"]
+
+
 def _posting(row: Application, prepare: bool, force: bool) -> models.PostingUp:
-    jd = Path(row.jd_text_path).read_text("utf-8") if row.jd_text_path else ""
+    path = Path(row.jd_text_path) if row.jd_text_path else None
+    # An old application is worth sending without its description, a new one is not.
+    jd = path.read_text("utf-8") if path and (path.is_file() or not _was_sent(row)) else ""
     return models.PostingUp(
         laptop_id=row.source_job_id,
         row=row.model_dump(mode="json", include=set(models.ROW_FIELDS)),
@@ -225,20 +245,15 @@ def _not_sendable(row: Application) -> str:
 def postings(
     remote: Remote, ids: list[str] | None = None, *, force: bool = False
 ) -> tuple[int, str]:
-    """Send new captures, or with ``ids`` ask the server to prepare these rows.
+    """Send what the server does not know (`_unasked`), or with ``ids`` ask it to prepare
+    these rows.
 
     Returns how many it accepted and why it did not take one of the others.
     """
     prepare = ids is not None
     reasons: list[str] = []
     if ids is None:
-        rows = [
-            r
-            for r in store.rows_view().values()
-            if not (r.link and r.link.server_id)
-            and not r.capture_stub
-            and (r.source == "extension" or any(s.source == "extension" for s in r.source_refs))
-        ]
+        rows = [r for r in store.rows_view().values() if _unasked(r)]
     else:
         chosen = [r for key in ids if (r := store.get(key)) is not None]
         reasons += [reason for r in chosen if (reason := _not_sendable(r))]
@@ -287,7 +302,7 @@ def check(remote: Remote) -> None:
         for r in store.rows_view().values()
         if r.link
         and r.link.server_id
-        and (r.status == "submitted" or r.status not in TERMINAL_STATUSES)
+        and r.status != "skipped"
     ]
     for batch in batched(rows, models.MAX_ROWS, strict=False):
         body = models.CheckRequest(server_ids=[r.link.server_id for r in batch])
