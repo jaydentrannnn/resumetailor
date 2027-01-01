@@ -97,6 +97,10 @@ def _process_one(
     if not row.job_id:
         daily_progress._bump(summary, "skipped_count")
         return
+    if not include_known and config.is_server():
+        existing = store.get(row.job_id)
+        if existing and store.taken(existing):
+            return
     _RowRun(
         row,
         settings=settings,
@@ -219,12 +223,18 @@ class _RowRun:
         """The application to carry on with, or None when the row is fully handled."""
         index = self.index
         if self.ckey in index.by_canonical:
-            return self._merge_known(index.by_canonical[self.ckey])
+            existing = index.by_canonical[self.ckey]
+            if not self.include_known and store.taken(existing):
+                return None
+            return self._merge_known(existing)
         # The same source posting under another key: its link resolves differently now
         # (e.g. a wrapper that reaches the ATS). Never a second row for one posting.
         known = index.by_source_ref.get((self.ref.source, self.ref.source_job_id))
         if known is not None and known in index.by_canonical:
-            return self._merge_known(self._rekey(index.by_canonical[known], known))
+            existing = index.by_canonical[known]
+            if not self.include_known and store.taken(existing):
+                return None
+            return self._merge_known(self._rekey(existing, known))
         if index.by_group.get(self.gkey):
             return self._join_group()
         app = self._discover()

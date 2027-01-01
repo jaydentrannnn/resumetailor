@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from resume_tailor import workspace
+from resume_tailor import config, workspace
 from resume_tailor.apply.discovery import fetch_jd
 from resume_tailor.apply.funnel import preparation, store, store_models
 from resume_tailor.web import template_ops
@@ -143,7 +143,9 @@ def _retry_fetch(app: store_models.Application) -> store_models.Application:
         store.set_status(app, "skipped", note=result.closed)
         app.error = None
         return store.upsert(app)
-    if len(result.text.strip()) < daily_rows._MIN_USABLE_JD_CHARS:
+    # No browser on a server to read the rest: a page that only half loaded stays stuck.
+    unread = config.is_server() and result.method == "failed"
+    if unread or len(result.text.strip()) < daily_rows._MIN_USABLE_JD_CHARS:
         store.set_status(app, "needs_browser", note=result.error or "jd too short")
         app.error = result.error or "jd too short"
         return store.upsert(app)
@@ -176,7 +178,7 @@ def _due_for_refetch(now: datetime) -> list[str]:
     failed fetches; nothing else is stored."""
     due: list[tuple[str, str]] = []
     for key, app in store.rows_view().items():
-        if app.status != "needs_browser" or app.archived_at or app.capture_stub:
+        if app.status != "needs_browser" or app.archived_at or app.capture_stub or store.taken(app):
             continue
         failed = [change.at for change in app.status_history if change.status == "needs_browser"]
         if len(failed) >= _REFETCH_MAX_FAILURES:

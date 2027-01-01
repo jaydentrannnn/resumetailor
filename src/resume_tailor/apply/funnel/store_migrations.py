@@ -120,6 +120,8 @@ def _fold_stranded_duplicates(
     pointed at the sibling. Rows that change are copies, so ``apps`` is never mutated and
     an unchanged row is still the very object passed in.
     """
+    from . import store  # noqa: PLC0415 - store imports this module
+
     by_ref: dict[tuple[str, str], list[str]] = {}
     for key, app in apps.items():
         for ref in _refs(app):
@@ -150,13 +152,16 @@ def _fold_stranded_duplicates(
         if len(siblings) != 1:
             continue
         real_key = siblings.pop()
+        if store.taken(out[real_key]):
+            continue
         known = _refs(out[real_key])
         missing = [ref for ref in app.source_refs if (ref.source, ref.source_job_id) not in known]
         if missing:
             editable(real_key).source_refs.extend(ref.model_copy() for ref in missing)
         del out[key]
         for other_key in [k for k, other in out.items() if other.duplicate_of == key]:
-            editable(other_key).duplicate_of = None if other_key == real_key else real_key
+            if not store.taken(out[other_key]):
+                editable(other_key).duplicate_of = None if other_key == real_key else real_key
         changed = True
     return out, changed
 

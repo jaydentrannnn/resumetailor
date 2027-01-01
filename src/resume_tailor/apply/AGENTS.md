@@ -21,6 +21,13 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
 - **Dedupe is by ATS requisition** (`identity.canonical_key`); rows live in the workspace's
   `app.db` (`store.py`, via `storage/db.py`).
 - **The extension/backend never fetch, click or crawl LinkedIn/Indeed** — capture only.
+- **On a home server (`config.is_server()`) nothing reaches a browser.** `operations.start`,
+  `start_review_action` and `browser_launch.ensure_browser` refuse with `browser.LAPTOP_ONLY`,
+  and the tab polling in `browser.py` / `answer_harvest` answers "nothing" at once; a posting
+  that needs a browser goes straight to `needs_browser`. New browser code goes through those.
+- **A row the laptop took (`store.taken`) is left alone by automatic work** on the server: the
+  nightly run, refetching stuck rows, batches, startup repairs and housekeeping. One Prepare
+  pressed by a person makes a new run. New sweeps over the rows skip it too.
 - A new form failure is reproduced as a captured page in `tests/fixtures/forms/` first.
 
 ## Module map

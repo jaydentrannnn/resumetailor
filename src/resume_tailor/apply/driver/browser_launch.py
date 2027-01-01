@@ -275,6 +275,8 @@ def ensure_browser(timeout: float = LAUNCH_TIMEOUT) -> browser.BrowserStatus:
     launch was possible but failed.
     """
     global _last_error
+    if config.is_server():
+        raise RuntimeError(browser.LAPTOP_ONLY)
     status = browser.browser_status()
     if status.reachable or not can_launch():
         return status

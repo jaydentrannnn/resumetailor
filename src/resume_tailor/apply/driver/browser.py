@@ -31,6 +31,8 @@ import httpx
 
 from resume_tailor import config
 
+LAPTOP_ONLY = "Forms are filled in the laptop app."
+
 
 @dataclass
 class BrowserStatus:
@@ -178,6 +180,8 @@ def effective_cdp_url(cdp_url: str | None = None) -> str:
 
 def browser_status() -> BrowserStatus:
     """Probe ``CHROME_CDP_URL/json/version`` with a short timeout."""
+    if config.is_server():
+        return BrowserStatus(reachable=False, error=LAPTOP_ONLY)
     if extension_mode():
         endpoint = os.environ.get("EXTENSION_CDP_URL", "")
         try:
@@ -222,6 +226,8 @@ def open_targets() -> dict[str, str] | None:
 
     In extension mode these are every tab the app opened through the relay (audit #39),
     whichever task holds them."""
+    if config.is_server():
+        return None
     if extension_mode():
         try:
             infos = _relay_call("Target.getTargets")["targetInfos"]
@@ -251,7 +257,7 @@ def close_target(target_id: str) -> bool:
     Retained application tabs pile up otherwise: each holds a full ATS page in memory,
     and a batch of handed-over Workday tabs ran the fill browser past 8 GB (2026-10).
     In extension mode the relay closes only a tab the app opened."""
-    if not target_id:
+    if config.is_server() or not target_id:
         return False
     if extension_mode():
         try:

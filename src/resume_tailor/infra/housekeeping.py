@@ -81,11 +81,13 @@ def clear_cache(cache_dir: Path | None = None) -> dict[str, int]:
     return prune_cache(cache_dir, max_bytes=0)
 
 
-def _referenced_jobs() -> set[str]:
+def _referenced_jobs(*, taken_only: bool = False) -> set[str]:
     from resume_tailor.apply.funnel import store
 
     refs: set[str] = set()
     for app in store.load_all().values():
+        if taken_only and not store.taken(app):
+            continue
         # A laptop may still send the run it took, after a newer one was made here.
         taken = app.link.run_id if app.link else ""
         refs.update(j for j in (app.job_id, app.reused_from_job_id, taken) if j)
@@ -125,6 +127,7 @@ def dedupe_run_templates(jobs_dir: Path | None = None) -> dict[str, int]:
     root = jobs_dir or config.OUTPUT_DIR / "jobs"
     if not root.is_dir():
         return {"moved": 0, "removed": 0}
+    taken = _referenced_jobs(taken_only=True) if config.is_server() else set()
     store = root.parent / rerender.TEMPLATE_STORE
     moved = 0
     referenced: set[str] = set()
@@ -135,7 +138,7 @@ def dedupe_run_templates(jobs_dir: Path | None = None) -> dict[str, int]:
         try:
             snapshot = json.loads(snap_path.read_text("utf-8"))
             legacy = child / rerender.TEMPLATE
-            if legacy.is_file():
+            if legacy.is_file() and child.name not in taken:
                 snapshot["template_sha"] = rerender.store_template(child, legacy.read_bytes())
                 tmp = snap_path.with_suffix(".json.tmp")
                 tmp.write_text(json.dumps(snapshot, indent=2), "utf-8")

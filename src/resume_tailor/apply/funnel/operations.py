@@ -551,6 +551,8 @@ def resume_interrupted() -> list[ApplyOperation]:
 
 def _tailoring_again(application_id: str) -> bool:
     app = store.get(application_id)
+    if app and store.taken(app):
+        return True
     job = jobs.get_queue().get(app.job_id) if app is not None and app.job_id else None
     return job is not None and job.status in ("queued", "running")
 
@@ -558,7 +560,7 @@ def _tailoring_again(application_id: str) -> bool:
 def _stranded_fills() -> list[store_models.Application]:
     """Rows still "filling" with no worker on them: none of this process's fills (the
     nightly run's included) holds them."""
-    if daily_progress.daily_busy():
+    if config.is_server() or daily_progress.daily_busy():
         return []
     return [
         app
@@ -633,6 +635,8 @@ def start(request: ApplyOperationRequest, *, restarts: int = 0) -> ApplyOperatio
     """Start an operation. Holds `template_ops.LOCK` (as `activate_workspace` does) from
     its first workspace read until it is registered active, so a profile switch
     cannot land in between."""
+    if config.is_server() and (request.action == "fill" or request.auto_submit):
+        raise RuntimeError(browser.LAPTOP_ONLY)
     with template_ops.LOCK:
         return _start_locked(request, restarts)
 
@@ -668,6 +672,8 @@ def _start_locked(request: ApplyOperationRequest, restarts: int) -> ApplyOperati
             app = store.get(application_id)
             if app is not None and app.archived_at:
                 excluded[application_id] = ["archived_application"]
+            elif app and store.taken(app) and (restarts or len(selected) > 1):
+                excluded[application_id] = ["on_laptop"]
         selected = [application_id for application_id in selected if application_id not in excluded]
         if not selected:
             raise ValueError(f"No selected applications can be prepared: {excluded}")
@@ -800,6 +806,9 @@ def _process_item(
     """Run one item. ``comebacks`` counts the times this fill already came back, and
     ``again`` is set while it is coming back now (`come_back`)."""
     app = store.get(application_id)
+    if app and store.taken(app) and (operation.restarts or len(request.application_ids) > 1):
+        operation.excluded[application_id] = ["on_laptop"]
+        return "done"
     started_at = _now()
     item = InFlightItem(
         application_id=application_id,
@@ -1129,6 +1138,8 @@ def _settled_while_waiting(
 ) -> bool:
     """A waiting application that needs no fill now: the applicant submitted or skipped
     it by hand (counted as they left it), or its tab is gone (left in Needs you)."""
+    if config.is_server():
+        return True
     if app.status not in come_back.STILL_WAITING:
         _note_settled(operation, app, application_id)
         return True
@@ -1198,6 +1209,8 @@ def _dispatch_items(
     settings: ApplySettings,
     applicant_snapshot: profile.ApplicantProfile | None,
 ) -> None:
+    if config.is_server() and (request.action == "fill" or request.auto_submit):
+        raise RuntimeError(browser.LAPTOP_ONLY)
     reserved = 0
     # A submit whose confirmation never showed may well have gone out: it uses a slot.
     unconfirmed = 0
@@ -1684,6 +1697,8 @@ def start_review_action(
 ) -> ApplyOperation:
     """Schedule one short review action under the same Apply worker ownership (and the
     same profile-switch exclusion as `start`)."""
+    if config.is_server():
+        raise RuntimeError(browser.LAPTOP_ONLY)
     with template_ops.LOCK:
         return _start_review_locked(source_job_id, action=action, correction=correction)
 

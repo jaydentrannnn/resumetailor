@@ -51,6 +51,11 @@ def _path() -> Path:
     return config.APPLICATIONS_PATH
 
 
+def taken(app: store_models.Application) -> bool:
+    """Automatic work leaves a run with the laptop until Prepare replaces it."""
+    return bool(config.is_server() and app.link and app.link.taken_at and app.link.run_id == app.job_id)
+
+
 def load_all() -> dict[str, store_models.Application]:
     """Every application keyed by ``canonical_key`` (or legacy id), as private copies."""
     with _LOCK:

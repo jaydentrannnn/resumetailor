@@ -41,7 +41,7 @@ def recover_orphaned_tailoring() -> int:
     queue = get_queue()
     recovered = 0
     for app in store_views.list_applications(status="tailoring", limit=None):
-        if app.job_id and queue.get(app.job_id) is not None:
+        if store.taken(app) or (app.job_id and queue.get(app.job_id) is not None):
             continue
         note = "Tailoring was interrupted by a server restart; prepare again"
         store.set_status(app, "tailor_failed", note=note)
@@ -63,6 +63,8 @@ def sync_run_coverage() -> int:
     """
     changed = 0
     for app in store.load_all().values():
+        if store.taken(app):
+            continue
         if app.job_id and daily_rows.adopt_run_coverage(app, daily_rows.run_coverage(app.job_id)):
             store.upsert(app)
             changed += 1
@@ -136,6 +138,7 @@ def prepare_application(
         )
     from resume_tailor.apply.funnel import preparation
 
+    force_prepare = force_prepare or store.taken(app)
     existing_preparation = preparation.check(
         app, require_acknowledgement=False,
     )
