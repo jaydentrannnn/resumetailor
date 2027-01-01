@@ -6,7 +6,7 @@ import pytest
 
 from resume_tailor import config
 from resume_tailor.accounts import __main__ as command
-from resume_tailor.accounts import store
+from resume_tailor.accounts import fence, store
 from resume_tailor.link import settings as link_settings
 
 
@@ -24,7 +24,8 @@ def test_a_token_works_only_where_it_was_made_for(bob):
 
 def test_the_file_holds_no_token(bob):
     tokens = [store.issue(bob.id, kind) for kind in ("browser", "laptop", "signin")]
-    raw = b"".join(p.read_bytes() for p in store.path().parent.glob("accounts.db*"))
+    with fence.accounts_open():  # another test may have switched the check on
+        raw = b"".join(p.read_bytes() for p in store.path().parent.glob("accounts.db*"))
     assert b"Bob" in raw and not any(token.encode() in raw for token in tokens)
 
 
