@@ -7,9 +7,7 @@ from pathlib import Path
 
 from resume_tailor import config
 from resume_tailor.content import data
-from resume_tailor.document import (
-    template_profile,
-)
+from resume_tailor.document import system_fonts, template_profile
 from resume_tailor.web.schemas import (
     CalibrationInfo,
     TemplateCustomFieldOut,
@@ -169,6 +167,7 @@ def info() -> TemplateInfoResponse:
     active_id, active_label = template_library_store._library_active_meta()
     _, pdf_path = _preview_paths()
     return TemplateInfoResponse(
+        font_warning=system_fonts.template_warning(),
         baseline=baseline,
         tagged=tagged,
         experience_entries=experience_entries,

@@ -154,6 +154,45 @@ def installed() -> list[str]:
     return found
 
 
+# These families preserve the original line breaks in LibreOffice.
+_SUBSTITUTES = (
+    ("Calibri", "Carlito"), ("Cambria", "Caladea"), ("Arial", "Liberation Sans"),
+    ("Times New Roman", "Liberation Serif"), ("Courier New", "Liberation Mono"),
+)
+
+
+def template_warning(template: Path | None = None) -> str:
+    """Check fonts used by visible runs, including inherited and theme fonts."""
+    from resume_tailor import config
+
+    if config.PDF_BACKEND != "soffice":
+        return ""
+    try:
+        import docx
+
+        from . import template_adjust
+
+        path = template or config.DEFAULT_TEMPLATE_PATH
+        if not path.is_file():
+            return ""
+        have = {name.casefold() for name in installed()}
+        if not have:
+            return ""  # no reliable inventory
+        for pair in _SUBSTITUTES:
+            names = {name.casefold() for name in pair}
+            if names & have:
+                have.update(names)
+        doc = docx.Document(path)
+        missing = [name for name in template_adjust._other_families(doc, "")
+                   if name.casefold() not in have]
+    except Exception:  # noqa: BLE001 - this advisory must never block a run or upload
+        return ""
+    if not missing:
+        return ""
+    return ("Missing fonts on this computer: " + ", ".join(missing)
+            + ". LibreOffice will use different fonts. Check the PDF for changes in spacing.")
+
+
 def common(families: list[str]) -> list[str]:
     """`COMMON`, kept to the ones installed (all of it when nothing could be listed)."""
     if not families:

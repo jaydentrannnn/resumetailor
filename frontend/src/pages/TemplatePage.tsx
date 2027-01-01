@@ -27,6 +27,11 @@ export function TemplatePage() {
             : null
         }
       />
+      {info?.font_warning && (
+        <p role="status" className="text-sm text-attn">
+          {info.font_warning}
+        </p>
+      )}
       <TemplateWorkspace />
       {installed && info && <PageFitCard calibration={info.calibration} />}
       <SavedTemplatesPanel />

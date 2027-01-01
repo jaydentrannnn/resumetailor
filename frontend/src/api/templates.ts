@@ -44,6 +44,7 @@ export type TemplateProfileSummary = {
 export type TemplateCustomField = { key: string; label: string; text: string };
 
 export type TemplateInfo = {
+  font_warning?: string;
   baseline: TemplateFileInfo;
   tagged: TemplateFileInfo;
   experience_entries: number;

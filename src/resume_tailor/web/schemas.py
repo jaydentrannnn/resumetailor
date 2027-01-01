@@ -1158,6 +1158,7 @@ class TemplateInfoResponse(BaseModel):
 
     baseline: TemplateFileInfo
     tagged: TemplateFileInfo
+    font_warning: str = ""
     experience_entries: int = 0
     project_entries: int = 0
     bullets: int = 0

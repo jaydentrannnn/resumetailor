@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .. import config
 from ..content.data import MasterResume
-from ..document import render
+from ..document import render, system_fonts
 from ..document.template_profile import ContactField
 from . import events, fit_topup, fit_types, followups
 from .jd import JobRequirements
@@ -237,6 +237,8 @@ class _FitRun(fit_topup._FitTopUp):
                 f"{self._underfull_reason(topup_reason, grow_limit)}."
             )
         self._quality_warnings()
+        if warning := system_fonts.template_warning(self.template):
+            self.warnings.append(warning)
         kept = len(self.selected) - len(self.dropped)
         if not self.pages_are_estimated:
             render.to_pdf(self.doc_path, keep_active=False)  # release Word on the way out
