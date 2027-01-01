@@ -125,6 +125,15 @@ def _isolated_libraries(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_server_link(tmp_path, monkeypatch):
+    """No test reads (or overwrites) this machine's real home-server connection."""
+    from resume_tailor.link import settings as link_settings
+
+    monkeypatch.delenv("RESUME_TAILOR_ROLE", raising=False)
+    monkeypatch.setattr(link_settings, "_path", lambda: tmp_path / link_settings.FILENAME)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_app_settings(tmp_path, monkeypatch):
     """App-wide AI settings live under `config.DATA_ROOT`; never the developer's own."""
     monkeypatch.setattr(app_settings, "path", lambda: tmp_path / "ai_settings.json")

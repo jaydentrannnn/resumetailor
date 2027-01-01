@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from resume_tailor import app_settings, config, workspace
 from resume_tailor.content import bullet_tags, data, industries, onboarding, style
 from resume_tailor.infra import appearance, model_queue
+from resume_tailor.link import settings as link_settings
 from resume_tailor.model_selection import migrated_models
 from resume_tailor.pipeline import coverletter, expand, fit_types, rewrite_prompts
 from resume_tailor.pipeline.events import ProgressEvent
@@ -212,6 +213,8 @@ def _config_response(*, consume_migrated: bool = True) -> ConfigResponse:
         active_workspace_label=active_label,
         migrated_from_legacy=migrated,
         desktop=web_state.desktop,
+        server=config.is_server(),
+        home_server=home_server.url if (home_server := link_settings.active()) else "",
     )
 
 

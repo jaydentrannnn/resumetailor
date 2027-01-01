@@ -79,6 +79,21 @@ export type ApplyAttachment = {
   uploaded_by_app?: boolean;
 };
 
+/** What this copy of a row knows about its other copy (`store_models.LinkState`). */
+export type LinkState = {
+  /** The tailoring run the laptop has. */
+  run_id: string;
+  /** The row's status on the other side; "" when not known yet. */
+  other_status: string;
+  /** Server: when the laptop took the application. */
+  taken_at: string;
+  /** Laptop: the server's id for this row; "" when the server lacks it. */
+  server_id: string;
+  /** Laptop: when Prepare last asked the server to tailor it, and what went wrong. */
+  requested_at: string;
+  problem: string;
+};
+
 export type ApplicationRow = {
   resume_review?: {
     quality: import("../lib/resumeQuality").ResumeQuality;
@@ -133,6 +148,8 @@ export type ApplicationRow = {
   outcome_events?: import("./outcomes").OutcomeEvent[];
   /** What was sent each time (empty on list rows). */
   attempts?: import("./outcomes").SubmissionAttempt[];
+  /** The row's other copy, on the home server or the laptop; null without one. */
+  link?: LinkState | null;
   /** What to send next, if anything; detail responses only. */
   follow_up?: import("./afterSend").FollowUpState | null;
   /** Fit tier and the checks behind it (`fit.py`); ranks and colours, never hides. */

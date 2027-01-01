@@ -21,6 +21,7 @@ from ..apply.funnel.store_models import (
     ApplicationStatus,
     AtsKind,
     FillResult,
+    LinkState,
     OutcomeEvent,
     OutcomeType,
     StatusChange,
@@ -990,6 +991,10 @@ class ConfigResponse(BaseModel):
     #: Running as the desktop app on the person's own machine (`state.desktop`): the UI
     #: offers actions that open local files, such as Edit layout in Word.
     desktop: bool = False
+    #: This copy runs on a home server (`config.is_server`): forms are filled elsewhere.
+    server: bool = False
+    #: The home server this profile is linked to (`link.settings`), "" when it is not.
+    home_server: str = ""
 
 
 class ResumeOutlineEntryOut(BaseModel):
@@ -1623,6 +1628,8 @@ class ApplicationOut(BaseModel):
     hiring: HiringProgress = Field(default_factory=HiringProgress)
     #: What to send next, if anything (`followup_due.state`); the detail view only.
     follow_up: FollowUpState | None = None
+    #: The row's other copy, on the home server or the laptop (`store_models.LinkState`).
+    link: LinkState | None = None
 
 
 class OutcomeRequest(BaseModel):

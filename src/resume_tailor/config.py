@@ -61,6 +61,14 @@ DATA_ROOT = _dir_from_env("RESUME_TAILOR_DATA_DIR", PROJECT_ROOT / "data")
 TEMPLATES_ROOT = _dir_from_env("RESUME_TAILOR_TEMPLATES_DIR", PROJECT_ROOT / "templates")
 OUTPUT_ROOT = _dir_from_env("RESUME_TAILOR_OUTPUT_DIR", PROJECT_ROOT / "output")
 
+
+
+def is_server() -> bool:
+    """Whether this copy runs on a home server (``RESUME_TAILOR_ROLE=server``): it finds,
+    tailors and reads mail for a laptop app that fills the forms (see `link`)."""
+    return os.environ.get("RESUME_TAILOR_ROLE", "").strip().lower() == "server"
+
+
 #: Where the JD-extraction and relevance caches live. Split out from OUTPUT_DIR because
 #: the web UI gives every run its own output directory, and a per-run cache would never
 #: be hit — the whole point of those caches is that they survive across runs.

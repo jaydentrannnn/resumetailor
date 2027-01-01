@@ -206,6 +206,30 @@ class SourceRef(BaseModel):
     url: str = ""
     first_seen: str = ""
 
+class LinkState(BaseModel):
+    """What this copy of a row knows about its other copy, when a laptop app is linked to
+    a home server (`resume_tailor.link`). Each field is written by one side only."""
+
+    #: The tailoring run the laptop has: on the server the run it took, on the laptop the
+    #: run it got. A newer run on the server is offered again.
+    run_id: str = ""
+    #: The row's status on the other side, for display ("" = not known yet).
+    other_status: ApplicationStatus | Literal[""] = ""
+    #: Server: when the laptop last took this application. From then on the server's own
+    #: runs leave the row alone.
+    taken_at: str = ""
+    #: Server: ids of the laptop's status changes already applied (`models.change_id`).
+    received: list[str] = Field(default_factory=list)
+    #: Laptop: the server's `source_job_id` for this row ("" = the server lacks it).
+    server_id: str = ""
+    #: Laptop: when Prepare last asked the server to tailor this posting, and the error the
+    #: server answered with, if any.
+    requested_at: str = ""
+    problem: str = ""
+    #: Laptop: how many entries of `status_history` the server has.
+    sent_changes: int = 0
+
+
 class Application(BaseModel):
     """One tracked posting from discovery through submit."""
 
@@ -257,6 +281,8 @@ class Application(BaseModel):
     posting_guard: GuardFindings | None = None
     outcome_events: list[OutcomeEvent] = Field(default_factory=list)
     attempts: list[SubmissionAttempt] = Field(default_factory=list)
+    #: The row's other copy, on the home server or the laptop; None for a row that has none.
+    link: LinkState | None = None
 
     #: The stored version this object was read from (never mutated), or None for a
     #: row built in memory. `upsert` diffs against it; see the module docstring.

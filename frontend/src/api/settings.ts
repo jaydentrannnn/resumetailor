@@ -88,6 +88,10 @@ export type AppConfig = {
   target_fields?: { id: string; label: string; summary: string }[];
   active_workspace_id: string | null;
   active_workspace_label: string | null;
+  /** This copy runs on a home server: the laptop app fills the forms. */
+  server?: boolean;
+  /** Address of the home server this profile is linked to; "" when it is not. */
+  home_server?: string;
   /** Running as the desktop app: actions that open local files are offered. */
   desktop?: boolean;
   /** True once, on the first /api/config response after a legacy-layout migration. */
