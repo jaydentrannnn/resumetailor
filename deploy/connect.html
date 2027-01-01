@@ -18,7 +18,7 @@
   <p role="alert"></p>
 </form>
 <script>
-  // Keep the code, the Access credentials and the token out of URLs and proxy logs.
+  // Keep the code and the token out of URLs, browser history and logs.
   document.querySelector("form").onsubmit = event => {
     event.preventDefault()
     const field = document.querySelector("input")

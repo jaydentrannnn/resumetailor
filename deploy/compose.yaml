@@ -1,17 +1,21 @@
-# One project per person. Only the host scripts set these variables.
+# The home server: one app, run by the scripts beside this file.
+name: resumetailor-server
 services:
   app:
-    image: ${RT_IMAGE:?}
+    image: resumetailor-server:current
+    container_name: resumetailor-server
     pull_policy: never
     user: "1000:1000"
     restart: unless-stopped
     stop_grace_period: 45s
-    mem_limit: 1024m
+    # Measured with the fake model: 90 MB idle, 360 MB with the most jobs allowed at once (8).
+    # Five times that leaves room for long postings, mail and several people.
+    mem_limit: 2g
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=384m,mode=1777
+      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
     logging:
       driver: local
       options:
@@ -26,21 +30,22 @@ services:
       start_period: 20s
       retries: 3
     ports:
-      - "127.0.0.1:${RT_PORT:?}:8080"
+      - "127.0.0.1:18081:8080"
     env_file:
-      - ${RT_PERSON:?}/secrets
+      - /srv/resumetailor/app/secrets
+      - /srv/resumetailor/app/address
     environment:
       RESUME_TAILOR_ROLE: server
       RESUME_TAILOR_PDF_BACKEND: soffice
       RESUME_TAILOR_CACHE_DIR: /app/cache
       RESUME_TAILOR_SECRETS_BACKEND: file
-      RESUME_TAILOR_ALLOWED_HOSTS: ${RT_HOST:?}
+      # The plain "ollama" model choice uses Ollama's website, with the key saved in the app.
       OLLAMA_BASE_URL: https://ollama.com/v1
     volumes:
-      - ${RT_PERSON:?}/data:/app/data
-      - ${RT_PERSON:?}/templates:/app/templates
-      - ${RT_PERSON:?}/output:/app/output
-      - ${RT_PERSON:?}/cache:/app/cache
+      - /srv/resumetailor/app/data:/app/data
+      - /srv/resumetailor/app/templates:/app/templates
+      - /srv/resumetailor/app/output:/app/output
+      - /srv/resumetailor/app/cache:/app/cache
       - ./connect.html:/app/frontend/dist/connect.html:ro
     networks: [private]
 networks:
@@ -48,4 +53,5 @@ networks:
     driver: bridge
     enable_ipv6: false
     driver_opts:
-      com.docker.network.bridge.name: rt-${RT_PORT:?}
+      # firewall.nft matches this name.
+      com.docker.network.bridge.name: rt-server

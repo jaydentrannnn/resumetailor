@@ -6,4 +6,6 @@ RequiresMountsFor=/mnt/rt-backup
 
 [Service]
 Type=oneshot
+# restic keeps its cache under HOME, which systemd does not set for root.
+Environment=HOME=/root
 ExecStart=/bin/bash /opt/resumetailor/deploy/backup.sh
