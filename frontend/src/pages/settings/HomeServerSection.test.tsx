@@ -6,6 +6,7 @@ import type { ApplicationRow } from "../../api";
 import { operationHeadline } from "../../lib/applyPage";
 import { applicationColumns } from "../apply/applicationColumns";
 import { HomeServerSection } from "./HomeServerSection";
+import { ServerMode } from "../../state/serverMode";
 import { SettingsPage } from "./SettingsPage";
 
 const api = vi.hoisted(() => ({
@@ -70,9 +71,11 @@ it("masks the code, syncs, and keeps the connection until disconnect is confirme
 
 it("hides even a direct link on a server", () => {
   render(
-    <MemoryRouter initialEntries={["/settings?tab=home-server"]}>
-      <SettingsPage />
-    </MemoryRouter>,
+    <ServerMode.Provider value>
+      <MemoryRouter initialEntries={["/settings?tab=home-server"]}>
+        <SettingsPage />
+      </MemoryRouter>
+    </ServerMode.Provider>,
   );
   expect(screen.queryByText("Home server")).toBeNull();
   expect(screen.getByText("Models")).toBeTruthy();
