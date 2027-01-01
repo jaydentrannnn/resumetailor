@@ -137,6 +137,7 @@ Docs cite bare module names (`fit.py`, `render.py`); the few that repeat across 
 | `importing/` | `resume_import` (.docx entry; `import_common`, `import_contact`, `import_entries`, `import_merge_match`, `import_merge`, `import_layout`), `resume_import_pdf` (PDF entry + its LLM call; `pdf_patterns`, `pdf_lines`, `pdf_structure`, `pdf_build`), `github_evidence` (a student's repositories, through `polite_fetch`), `evidence_sources` (repositories, pasted text and files as evidence sources) |
 | `infra/` | `llm`, `fake_llm`, `logs`, `secret_store`, `atomic` (unique-temp atomic writes), `polite_fetch` (+ `robots`; the one door for page fetches: public addresses only, robots.txt honoured), `housekeeping`, `desktop_main`, `desktop_update` |
 | `research/` | facts about the market, never resume support: `pay_parse` (posted pay ranges with currency and period), `pay_level` (role family and level from a title), `pay_index` (ranges across saved postings), `pay_import` (CSV/XLSX pay data, app-wide), `pay_bench` (pay for similar roles); company research: `web_search` (Brave/Tavily, company name only), `pages` (fetched page → guarded text), `company_sources`, `company_store` (app-wide), `company_run` — the LLM call is `pipeline/company_research` |
+| `accounts/` | the people on a home server: `store` (accounts and hashed sign-ins), `acting` (`acting_as`, `each_person`), `fence` (refuses another person's files), `python -m resume_tailor.accounts` (the owner's command). A desktop has none |
 | `link/` | a home server and the laptop app linked to it: `models` (what goes over the wire), `settings` (connection code), `server_side` + `server_results` (the server), `client_side` + `exchange` + `bundles` + `remote` (the laptop). `config.is_server()` says which one runs; the laptop always makes the call. Setup scripts and the owner's guide: `deploy/` |
 | `apply/`, `web/`, `mcp_server/`, `storage/`, `library_seeds/` | see their own `CLAUDE.md` / docstrings |
 
@@ -185,6 +186,11 @@ fit.fit(): over → combine → pull back near-widows → drop weakest (else Fit
   `MasterResume` normalises after validation/ID assignment; the editor mirrors this rule.
   Cross-section moves accept matching kinds only; Skills/plain lists keep manual order.
   Recency weighting is independent of display order.
+- **On a home server every path belongs to a person** (`config.current_person`): folders are
+  `<root>/people/<id>/`, and reading a path with nobody bound raises `config.NoPerson`.
+  `web/security.py` binds one for each request. A new thread needs `config.carry_person`, a
+  timer `accounts.each_person`, and live state in a module `infra/per_person.py`. Anything
+  shared on purpose goes in `config.shared_dir()`. A desktop has one user and none of this.
 - **The relevance table is computed once, before the loop, never inside it.** Tag overlap +
   `SEMANTIC_WEIGHT` × LLM score, added not blended (`--no-semantic` = keyword-only, the A/B
   control). Debug a surprising ranking from `output/*.requirements.json` / `*.scores.json`

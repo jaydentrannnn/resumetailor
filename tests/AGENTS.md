@@ -26,11 +26,14 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   `skill_refresh.schedule`). Fixture entry headers need real bold/italic/alignment or
   `_split_entries`' fingerprint re-split mis-splits them. Verify:
   `RESUME_TAILOR_DATA_DIR=<empty> RESUME_TAILOR_TEMPLATES_DIR=<empty> pytest`.
+- **A test of the home server asks for `on_server`** (`conftest.py`): it has one account, binds
+  it, and gives its laptop header. Ask for it before anything that patches `config` paths. A
+  thread the test starts itself needs `config.carry_person`.
 - **Real-`master_resume.json` tests are `@pytest.mark.owner`** (excluded by default;
   `pytest -m owner`). Staged template builds fall back in-process when the subprocess
   fails — see `tests/web/helpers.py::_resume_upload_with_profile`.
 - **Layout mirrors `src/resume_tailor/`**: `pipeline/`, `document/`, `content/`,
-  `importing/`, `infra/`, `research/`, `cli/`, `web/` (+ `conftest.py` `client` fixture,
+  `importing/`, `accounts/`, `infra/`, `research/`, `cli/`, `web/` (+ `conftest.py` `client` fixture,
   `helpers.py`), `apply/<subpackage>/`; plus `extension/` (the browser extension),
   `tooling/` (scripts).
   Cross-cutting tests (`config`, `workspace`, no-PII, storage) stay at the top. Folders

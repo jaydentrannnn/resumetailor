@@ -193,9 +193,26 @@ update, move data): `docs/GUIDE.md`.
 ### Home server (`link/`, `deploy/`)
 
 `RESUME_TAILOR_ROLE=server` turns a copy into a home server (`config.is_server()`): it finds
-postings, tailors and reads job mail. Forms are filled in the laptop app. One app, one
-container, one person: **anyone with the token sees everything**, until accounts exist.
+postings, tailors and reads job mail. Forms are filled in the laptop app. One app and one
+container serve several people, each with an account (`accounts/`).
 
+- **Each person's files** are in `<root>/people/<id>/` under the data, templates, output and
+  cache folders, laid out like a desktop's. `config` gives a path only for the person bound
+  to the request or job; with nobody bound it raises `NoPerson`. `<DATA_ROOT>/server/` holds
+  what is shared on purpose: the account list and the public list of job sources.
+- **Sign-in:** a one-use link (an hour) becomes a browser session (30 days unused). A laptop
+  app uses its own code. Only hashes are stored. `python -m resume_tailor.accounts`
+  (`deploy/accounts.sh`) adds people, makes links and codes, pauses and signs out.
+  `web/security.py` checks them; `RESUME_TAILOR_TOKEN` has no meaning on a server.
+- **Keys** come from the person's own encrypted file, never from the server's environment.
+- **Uploaded files:** a template runs no code (`render._fill`, also on a desktop). Before
+  LibreOffice opens a Word file on a server, `document/safe_docx.py` removes every pointer to
+  another file. Old formats (.doc, .odt, .rtf) are refused there. A path read from saved data
+  is used only inside the person's folders (`store_models.StoredPath`, `config.own_path`).
+- **Two checks under all that:** `accounts/fence.py` refuses any file under the storage
+  folders that is not the current person's, and the container sees no other folders.
+- **Not on a server:** extension pairing, desktop windows, Google sign-in, the API pages, and
+  the app log in the diagnostics file.
 - **On a server** everything that needs a browser is refused (`browser.LAPTOP_ONLY`), a
   Workday password is never stored (an old one is removed from `applicant_profile.json` when
   it is read), and the pages hide Fill, the browser, Google sign-in and local models. A row
@@ -213,14 +230,13 @@ container, one person: **anyone with the token sees everything**, until accounts
   answers the later one. The laptop's own undo counts as a correction, unless the employer
   has answered. Interviews and other events from mail stay in the server's Tracker; the
   laptop's Tracker links to it.
-- **Token:** `web/security.py` is the only place that compares it. `deploy/connect.html`
-  signs a browser in without putting it in an address.
 - **MCP:** the tools use `RESUME_TAILOR_API`, else the linked server, else this app. The
   routes in `mcp_server/client.py` `_LAPTOP_ROUTES` always use the laptop.
 - **Fonts:** Calibri and Cambria become Carlito and Caladea in the image, with the same
   widths. A template with another missing font gets a warning (`system_fonts.template_warning`).
-- **Moving data:** copy the folders, then `python -m resume_tailor.content.stored_paths` and
-  `scripts/calibrate.py`. The full steps, backup and restore are in `deploy/README.md`.
+- **Moving data:** `deploy/import.sh` puts a copy of a laptop's folders into an account,
+  repairs the stored paths and measures the template again. The full steps, backup and restore
+  are in `deploy/README.md`.
 
 ---
 
