@@ -15,7 +15,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from resume_tailor import config
-from resume_tailor.infra import secret_store
+from resume_tailor.infra import atomic, secret_store
 
 _log = logging.getLogger(__name__)
 
@@ -435,11 +435,16 @@ def load_profile() -> tuple[ApplicantProfile, bool]:
     if not path.is_file():
         return ApplicantProfile(), True
     raw = json.loads(path.read_text(encoding="utf-8"))
+    if config.is_server() and isinstance(raw, dict) and raw.pop("workday_password", ""):
+        # An older file copied here: take it off this disk before anything backs it up.
+        atomic.write_text(path, json.dumps(raw, indent=2) + "\n")
     if isinstance(raw, dict) and any(key in raw for key in _LEGACY_EDUCATION):
         _migrate_education(path, raw)
     if isinstance(raw, dict) and int(raw.get("answers_version") or 0) < ANSWERS_VERSION:
         raw = _unconfirm_defaults(path, raw)
     profile = ApplicantProfile.model_validate(raw)
+    if config.is_server():
+        return profile, False
     if profile.workday_password:
         _backup(path)
         save_profile(profile)
@@ -476,7 +481,11 @@ def save_profile(profile: ApplicantProfile) -> ApplicantProfile:
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     on_disk = profile.model_dump()
-    if profile.workday_password:
+    if config.is_server():
+        if profile.workday_password:
+            raise ValueError("Save your Workday password in the laptop app.")
+        on_disk.pop("workday_password")
+    elif profile.workday_password:
         try:
             secret_store.set(
                 secret_store.profile_name(_PASSWORD_SECRET), profile.workday_password

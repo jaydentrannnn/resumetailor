@@ -95,8 +95,19 @@ def local_models(origin: str = "ollama") -> dict[str, Any]:
     if base is None:
         raise HTTPException(status_code=400, detail=f"Unknown local server {origin!r}.")
     base_url = base()
+    cloud = origin == "ollama" and config.is_ollama_cloud(base_url)
+    options: dict[str, Any] = {"timeout": 3.0}
+    if cloud:
+        key = config.credential("OLLAMA_API_KEY") or config.credential("LLM_API_KEY")
+        if not key:
+            return {"reachable": False, "base_url": base_url, "models": [],
+                    "detail": "Add your Ollama Cloud API key in Settings."}
+        options.update(headers={"Authorization": f"Bearer {key}"}, timeout=5.0)
     try:
-        response = httpx.get(f"{base_url.rstrip('/')}/models", timeout=3.0)
+        response = httpx.get(f"{base_url.rstrip('/')}/models", **options)
+        if cloud and response.status_code in (401, 403):
+            return {"reachable": False, "base_url": base_url, "models": [],
+                    "detail": "Check your Ollama Cloud API key in Settings."}
         response.raise_for_status()
         models = sorted(
             str(item.get("id")) for item in response.json().get("data", []) if item.get("id")

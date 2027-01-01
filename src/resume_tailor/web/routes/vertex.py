@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 from fastapi import APIRouter, HTTPException, Query
 
+from resume_tailor import config
 from resume_tailor.infra import vertex_auth, vertex_catalog, vertex_oauth
 
 router = APIRouter(prefix="/api/vertex")
@@ -30,6 +31,8 @@ def disconnect() -> dict:
 
 @router.post("/auth")
 def authorize() -> dict:
+    if config.is_server():
+        raise HTTPException(409, "Use a Gemini API key on the server.")
     try:
         return vertex_oauth.start()
     except (vertex_auth.ConnectionError, OSError) as exc:

@@ -419,6 +419,8 @@ class _OpenAICompatClient:
                     measured.response(response)
                     model_queue.queue.rate_limited(self.base_url, response)
             except httpx.RequestError as exc:
+                if config.is_ollama_cloud(self.base_url):
+                    raise LLMError("Could not reach Ollama Cloud. Check your internet connection.") from exc
                 # base_url is whatever the profile/override resolved — do not assume Ollama.
                 # :11434 → Ollama, :1234 → LM Studio; from Docker both use host.docker.internal.
                 raise LLMError(
@@ -449,6 +451,11 @@ class _OpenAICompatClient:
 
             check_status(response, model)
             return
+        if config.is_ollama_cloud(self.base_url):
+            if response.status_code in (401, 403):
+                raise LLMError("Check your Ollama Cloud API key in Settings.", status=response.status_code)
+            if response.status_code == 404:
+                raise LLMError(f"Ollama Cloud could not find {model!r}. Choose another model in Settings.")
         detail = response.text[:400]
         if response.status_code == 404:
             # By far the most common first error: the tag is not available to this

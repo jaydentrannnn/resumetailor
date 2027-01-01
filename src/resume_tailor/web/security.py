@@ -211,8 +211,11 @@ class RequestGateMiddleware:
             query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
             offered = (query.get("t") or [""])[0]
             if offered and hmac.compare_digest(offered, token):
+                forwarded = headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+                secure = scope.get("scheme") == "https" or forwarded == "https"
                 cookie = (
                     f"{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/"
+                    + ("; Secure" if secure else "")
                 ).encode("latin-1")
                 # `?v=<version>` is a fresh cache key for `/`, so a webview holding a
                 # stale index.html from an older release loads the new one exactly once

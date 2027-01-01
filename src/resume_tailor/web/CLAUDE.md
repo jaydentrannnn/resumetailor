@@ -33,7 +33,15 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   tailoring jobs, then Prepare. Fill, submit and corrections never restart by themselves.
   Only the process holding `infra/server_lock.py` does this.
 - `security.py` gates every request (Host check, cross-site writes, optional token); the
-  extension lane (`/api/extension/*`) authenticates with `X-RT-Extension` instead.
+  extension lane (`/api/extension/*`) authenticates with `X-RT-Extension` instead. It is the
+  only place that reads or compares the session token.
+- **On a home server (`config.is_server()`)** the browser routes answer 409
+  (`applications._require_laptop`), a Workday password is refused, and Google sign-in and
+  local model servers are not offered.
+- **The MCP server picks one of two apps per request** (`mcp_server/client.py`):
+  `RESUME_TAILOR_API`, else the linked home server, else the app on this computer.
+  `_LAPTOP_ROUTES` is the one list of routes that stay on the laptop when linked; a new
+  laptop-only route goes there.
 
 ## Module map
 

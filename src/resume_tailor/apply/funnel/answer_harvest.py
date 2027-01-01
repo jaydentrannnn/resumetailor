@@ -456,6 +456,8 @@ def collect(application_id: str) -> int:
     """Read the application's review tab and save what was typed; 0 on any failure.
 
     Runs on a worker thread with no event loop (as the fill workers are)."""
+    if config.is_server():
+        return 0
     try:
         return asyncio.run(asyncio.wait_for(_collect_async(application_id), _TIMEOUT_S))
     except Exception:  # noqa: BLE001 - a closed tab or browser is an expected state
@@ -476,6 +478,8 @@ def watch(application_id: str) -> None:
     """Collect from this application's review tab every `_INTERVAL_S` seconds while it
     waits for the applicant (starts the one background thread when needed)."""
     global _THREAD
+    if config.is_server():
+        return
     with _WATCH_LOCK:
         _WATCHED.add(application_id)
         if _THREAD is None:
@@ -517,6 +521,8 @@ def _tick(state: _Pass) -> None:
     a submission's confirmation page — or on the `_INTERVAL_S` full pass."""
     from resume_tailor.apply.driver import browser  # noqa: PLC0415
 
+    if config.is_server():
+        return
     targets = browser.open_targets()
     if targets is None:
         return  # browser unreachable: try again later
@@ -562,6 +568,8 @@ def _tick(state: _Pass) -> None:
 
 def restore() -> None:
     """Resume observation of this workspace's retained tabs after startup."""
+    if config.is_server():
+        return
     with _WATCH_LOCK:
         _WATCHED.clear()
     for app in store.load_all().values():

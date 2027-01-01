@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from resume_tailor import config
 from resume_tailor.apply.ats import ats_fingerprint
 from resume_tailor.apply.forms import form_guards
 from resume_tailor.pipeline import posting_guard
@@ -315,7 +316,9 @@ def fetch_jd(
     removed or flagged in ``guard``.
     """
     with collect_hidden() as hidden:
-        result = _fetch(url, allow_browser=allow_browser, canonical_key=canonical_key)
+        result = _fetch(
+            url, allow_browser=allow_browser and not config.is_server(), canonical_key=canonical_key
+        )
     result.text, result.guard = posting_guard.guard(result.text, hidden=hidden)
     return result
 

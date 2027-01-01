@@ -252,6 +252,8 @@ def get_applicant_profile() -> ApplicantProfileResponse:
 @router.put("/api/applicant-profile", response_model=ApplicantProfileResponse)
 def put_applicant_profile(body: ApplicantProfileUpdateRequest) -> ApplicantProfileResponse:
     """Persist ``applicant_profile.json`` for the active workspace."""
+    if config.is_server() and body.profile.workday_password:
+        raise HTTPException(409, "Save your Workday password in the laptop app.")
     with template_ops.LOCK:
         current, _seeded = apply_profile.load_profile()
         profile = body.profile
@@ -455,6 +457,11 @@ def answer_job_question(job_id: str, body: AnswerRequest) -> AnswerResponse:
     )
 
 
+def _require_laptop() -> None:
+    if config.is_server():
+        raise HTTPException(409, apply_browser.LAPTOP_ONLY)
+
+
 def _browser_status_response() -> BrowserStatusResponse:
     status = browser_launch.launch_status()
     probe = status.probe
@@ -477,6 +484,7 @@ def _browser_status_response() -> BrowserStatusResponse:
 @router.get("/api/browser/status", response_model=BrowserStatusResponse)
 def get_browser_status() -> BrowserStatusResponse:
     """Probe the host browser, and say whether the app can start it when needed."""
+    _require_laptop()
     return _browser_status_response()
 
 
@@ -487,6 +495,7 @@ def launch_browser() -> BrowserStatusResponse:
     Takes no arguments: the program and flags are fixed in `browser_launch`. A failed
     launch is reported through the status's ``reason``, not an error response.
     """
+    _require_laptop()
     with suppress(RuntimeError):
         browser_launch.ensure_browser()
     return _browser_status_response()
@@ -499,6 +508,7 @@ def get_open_application_tabs() -> dict[str, Any]:
     Read-only and lock-free (one CDP HTTP call); ``reachable: false`` means the
     tab state is unknown, not that every tab is closed.
     """
+    _require_laptop()
     ids = apply_browser.open_target_ids()
     return {
         "reachable": ids is not None,
@@ -511,6 +521,7 @@ def get_open_application_tabs() -> dict[str, Any]:
 @router.post("/api/applications/{source_job_id}/keep-tab")
 def keep_application_tab(source_job_id: str) -> dict[str, Any]:
     """Keep this application's tab open: the app never closes it automatically."""
+    _require_laptop()
     app = apply_store.get(source_job_id)
     if app is None:
         raise HTTPException(status_code=404, detail="Unknown application")
@@ -699,6 +710,7 @@ def control_apply_operation(
 @router.post("/api/applications/{source_job_id}/review-tab")
 def focus_application_review_tab(source_job_id: str) -> dict[str, str]:
     """Focus the exact browser tab retained for human review."""
+    _require_laptop()
     app = apply_store.get(source_job_id)
     if app is None:
         raise HTTPException(status_code=404, detail="Unknown application")

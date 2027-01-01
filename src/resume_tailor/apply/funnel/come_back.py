@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel
 
+from resume_tailor import config
 from resume_tailor.apply.funnel import store_models
 from resume_tailor.web.schemas import ApplySettings
 
@@ -64,7 +65,8 @@ def eligible(
     held back (that has its own refill), a tab that is gone (nothing to continue), or
     under Pause-on-blocker (the whole batch waits for the applicant there)."""
     return (
-        settings.come_back_stuck
+        not config.is_server()
+        and settings.come_back_stuck
         and blocker_mode != "pause"
         and result.status in _STUCK
         and not result.ready_to_submit

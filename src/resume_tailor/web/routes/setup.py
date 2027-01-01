@@ -89,6 +89,9 @@ def _item(
 def _model_item() -> dict[str, Any]:
     settings = JobSettings.model_validate(workspace.load_settings()["defaults"])
     if settings.ai_models and settings.ai_models.light.provider == "vertex_ai":
+        if config.is_server():
+            return _item("model", "AI model", False, "Use a Gemini API key on the server.",
+                         "Model settings", "/settings")
         from resume_tailor.infra import vertex_auth
 
         choice = settings.ai_models.light
@@ -135,6 +138,9 @@ def _model_item() -> dict[str, Any]:
             continue
         name = "Ollama" if origin == "ollama" else "LM Studio"
         if config.is_local_url(backend.base_url):
+            if config.is_server():
+                return _item("model", "AI model", False, "Choose a hosted model in Settings.",
+                             "Model settings", "/settings")
             problem = probe_local_server(backend.base_url)
             if problem is not None:
                 return _item(
