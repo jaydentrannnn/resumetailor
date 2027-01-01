@@ -1592,3 +1592,21 @@ def test_listed_firms_match_an_ampersand_spelling_of_the_employer():
     workday_choices.fill_choice_checkboxes(page, {}, employers=["Deloitte & Touche LLP"])
     assert _ticked_labels(page) == ["Deloitte and Touche"]
     assert workday_choices.previously_employed("Deloitte and Touche", ["Deloitte & Touche LLP"])
+
+
+def test_no_account_is_created_when_its_new_password_cannot_be_saved(clock, monkeypatch):
+    """A generated password lost with the process would lock the applicant out of the
+    account it made, so the fill hands over before Create Account."""
+    from resume_tailor.infra import secret_store
+
+    def refuse(*_args, **_kwargs):
+        raise secret_store.SecretStoreError("locked")
+
+    monkeypatch.setattr(secret_store, "set", refuse)
+    page = _FakePage("create_account", {
+        ("create_account", "click_filter:Create Account"): "my_information",
+    }, clock=clock)
+    assert workday_auth.handle_workday_auth(page, "app-1", _profile()) == "password_not_saved"
+    assert page.clicks == [] and page.fills == {}
+    assert not _tenant_vault().get("created")
+    assert "password" in workday_auth.AUTH_HANDOFF["password_not_saved"]

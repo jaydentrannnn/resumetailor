@@ -318,6 +318,7 @@ async def fill_application(
                         result.handoff_reason = {
                             "verification_needed": "Enter the Workday verification code in this tab, then Continue fill.",
                             "credentials_needed": "Add an applicant email before continuing Workday authentication.",
+                            "password_not_saved": workday_auth.AUTH_HANDOFF["password_not_saved"],
                             "terms_needed": "Review and accept Workday account terms in this tab, then Continue fill.",
                             "failed": "Workday authentication could not be verified; review this tab.",
                         }[auth]

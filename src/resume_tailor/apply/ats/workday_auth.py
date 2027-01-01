@@ -43,13 +43,11 @@ def _vault_secret(tenant: str) -> str:
     return secret_store.profile_name(f"workday:{tenant}")
 
 
-def _load_vault() -> dict[str, dict[str, str]]:
-    """Load cached tenant credentials, or return empty dict.
+class PasswordNotSaved(RuntimeError):
+    """A new account's generated password has nowhere safe to go, so none is created."""
 
-    Passwords live in the secret store; the JSON file keeps the email and flags. A
-    plaintext password still in the file (written before the store existed, or while
-    it was unavailable) is used as-is and moved into the store on the next save.
-    """
+
+def _read_vault_file() -> dict[str, dict[str, str]]:
     path = _vault_path()
     if not path.is_file():
         return {}
@@ -59,7 +57,17 @@ def _load_vault() -> dict[str, dict[str, str]]:
         return {}
     if not isinstance(raw, dict):
         return {}
-    vault = {str(k): dict(v) for k, v in raw.items() if isinstance(v, dict)}
+    return {str(k): dict(v) for k, v in raw.items() if isinstance(v, dict)}
+
+
+def _load_vault() -> dict[str, dict[str, str]]:
+    """Load cached tenant credentials, or return empty dict.
+
+    Passwords live in the secret store; the JSON file keeps the email and flags. A
+    plaintext password still in the file (written by an older version) is used as-is and
+    moved into the store on the next save.
+    """
+    vault = _read_vault_file()
     for tenant, entry in vault.items():
         if entry.get("password"):
             continue
@@ -74,8 +82,13 @@ def _load_vault() -> dict[str, dict[str, str]]:
 
 
 def _save_vault(vault: dict[str, dict[str, str]]) -> None:
-    """Persist tenant credentials atomically, passwords to the secret store."""
+    """Persist tenant credentials atomically, passwords to the secret store only.
+
+    A password the store refuses is never written to the file. One an older version left
+    there stays until the store takes it: it may be the only copy.
+    """
     path = _vault_path()
+    in_file = {tenant: entry.get("password") for tenant, entry in _read_vault_file().items()}
     on_disk: dict[str, dict[str, str]] = {}
     for tenant, entry in vault.items():
         entry = dict(entry)
@@ -84,8 +97,9 @@ def _save_vault(vault: dict[str, dict[str, str]]) -> None:
             try:
                 secret_store.set(_vault_secret(tenant), password)
             except secret_store.SecretStoreError as exc:
-                _log.warning("password for %s kept in %s: %s", tenant, path.name, exc)
-                entry["password"] = password
+                _log.warning("the password for %s could not be saved: %s", tenant, exc)
+                if in_file.get(tenant) == password:
+                    entry["password"] = password
         on_disk[tenant] = entry
     atomic.write_text(path, json.dumps(on_disk, indent=2) + "\n")
 
@@ -122,7 +136,11 @@ def get_tenant_credentials(
     url: str,
     profile: ApplicantProfile,
 ) -> tuple[str, str]:
-    """Return (email, password) for the given Workday URL from profile or vault."""
+    """Return (email, password) for the given Workday URL from profile or vault.
+
+    Raises `PasswordNotSaved` when the site needs a generated password and the secret
+    store refuses it: an account made with it could never be signed in to again.
+    """
     tenant = extract_workday_tenant(url)
 
     email = (getattr(profile, "workday_email", None) or profile.email or "").strip()
@@ -131,7 +149,13 @@ def get_tenant_credentials(
 
     password = (getattr(profile, "workday_password", None) or "").strip()
     with _vault_entry(tenant) as entry:
-        password = password or entry.get("password") or generate_compliant_password()
+        password = password or entry.get("password") or ""
+        if not password:
+            password = generate_compliant_password()
+            try:
+                secret_store.set(_vault_secret(tenant), password)
+            except secret_store.SecretStoreError as exc:
+                raise PasswordNotSaved(str(exc)) from exc
         entry.update(email=email, password=password)
     return email, password
 
@@ -220,7 +244,8 @@ def _authenticated_evidence(page: Any) -> bool:
 
 
 AuthResult = Literal[
-    "authenticated", "verification_needed", "credentials_needed", "sign_in_failed",
+    "authenticated", "verification_needed", "credentials_needed", "password_not_saved",
+    "sign_in_failed",
     "account_exists_other_password", "terms_needed", "no_response", "failed",
 ]
 
@@ -230,6 +255,9 @@ AUTH_HANDOFF: dict[str, str] = {
     "click the link in Workday's verification email (check spam; Sign In can resend it), "
     "then Continue fill.",
     "credentials_needed": "Add an applicant email before continuing Workday authentication.",
+    "password_not_saved": "No Workday account was created: this computer's password store refused to "
+    "save a new password. Add your own Workday password in the applicant profile, or sign in in this "
+    "tab, then Continue fill.",
     "sign_in_failed": "Workday did not accept the saved email and password on this site. "
     "Sign in in this tab (or update your Workday password in the applicant profile), then Continue fill.",
     "account_exists_other_password": "This Workday site already has an account for your email, under a "
@@ -478,7 +506,11 @@ def handle_workday_auth(
     tenant = extract_workday_tenant(url)
     known = _known_site(tenant)
     profile_password = bool((profile.workday_password or "").strip())
-    email, password = get_tenant_credentials(url, profile)
+    try:
+        email, password = get_tenant_credentials(url, profile)
+    except PasswordNotSaved as exc:
+        log(f"a new password could not be saved, so no account was created: {exc}")
+        return "password_not_saved"
 
     def _switch(link: str, target: str) -> str:
         workday_page.click_control(page, link)
@@ -655,7 +687,10 @@ async def _authenticated_evidence_async(page: Any) -> bool:
 
 async def handle_workday_auth_async(
     page: Any, profile: ApplicantProfile, *, deadline: float,
-) -> Literal["authenticated", "verification_needed", "credentials_needed", "terms_needed", "failed"]:
+) -> Literal[
+    "authenticated", "verification_needed", "credentials_needed", "password_not_saved",
+    "terms_needed", "failed",
+]:
     """Bounded async Workday authentication with immediate manual handoff."""
     if not is_workday_url(str(page.url)):
         return "authenticated"
@@ -684,7 +719,10 @@ async def handle_workday_auth_async(
 
     tenant = extract_workday_tenant(str(page.url))
     prior = _load_vault().get(tenant, {})
-    email, password = get_tenant_credentials(str(page.url), profile)
+    try:
+        email, password = get_tenant_credentials(str(page.url), profile)
+    except PasswordNotSaved:
+        return "password_not_saved"
     if state == "sign_in" and not prior.get("created"):
         link = page.locator(
             "[data-automation-id='createAccountLink'], "
