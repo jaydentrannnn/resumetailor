@@ -4,7 +4,14 @@ import os
 
 import pytest
 
-from resume_tailor.apply.funnel import daily, daily_retry, daily_rows, operations, store, store_models
+from resume_tailor.apply.funnel import (
+    daily,
+    daily_retry,
+    daily_rows,
+    operations,
+    store,
+    store_models,
+)
 from resume_tailor.document import rerender
 from resume_tailor.infra import housekeeping
 from resume_tailor.web.schemas import ApplySettings

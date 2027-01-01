@@ -31,7 +31,6 @@ from resume_tailor import config, workspace
 from resume_tailor.apply.answers import answer_memory, profile
 from resume_tailor.apply.driver import browser
 from resume_tailor.apply.forms import fill, submit_guard
-from resume_tailor.apply.funnel import attention as attention_mod
 from resume_tailor.apply.funnel import (
     answer_harvest,
     come_back,
@@ -44,6 +43,7 @@ from resume_tailor.apply.funnel import (
     store_models,
     store_views,
 )
+from resume_tailor.apply.funnel import attention as attention_mod
 from resume_tailor.apply.funnel.daily_row_run import PrepareInterrupted
 from resume_tailor.infra import atomic, logs
 from resume_tailor.link import settings as link_settings

@@ -10,7 +10,13 @@ from resume_tailor import config
 from resume_tailor.apply.answers import profile
 from resume_tailor.apply.discovery import fetch_browser, fetch_jd
 from resume_tailor.apply.driver import browser, browser_launch
-from resume_tailor.apply.funnel import answer_harvest, come_back, daily_retry, operations, store_models
+from resume_tailor.apply.funnel import (
+    answer_harvest,
+    come_back,
+    daily_retry,
+    operations,
+    store_models,
+)
 from resume_tailor.infra import llm
 from resume_tailor.web.schemas import ApplyOperationRequest, ApplySettings
 
