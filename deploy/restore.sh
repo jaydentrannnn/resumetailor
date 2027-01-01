@@ -6,6 +6,6 @@ lock_server
 mkdir -p -- "$1"
 [[ -z $(find "$1" -mindepth 1 -print -quit) ]] || die "The folder is not empty."
 chmod 700 "$1"
-restic restore "${2:-latest}" --tag resumetailor --target "$1" --verify
+restic restore "${2:-latest}" --tag resumetailor --target "$1" --overwrite never --verify
 check_copy "$1/people"
 echo "Checked restored files in $1/people"

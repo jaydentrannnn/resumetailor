@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloudflare Tunnel for ResumeTailor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+LoadCredential=tunnel:/etc/resumetailor/tunnel
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run --token-file ${CREDENTIALS_DIRECTORY}/tunnel
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
