@@ -350,21 +350,19 @@ def main() -> None:
     # loop before FastMCP's stdio loop starts, and leave a half-used AsyncClient.
     import httpx as _httpx
 
-    from resume_tailor.mcp_server.client import api_base
+    from resume_tailor.mcp_server.client import endpoint
 
-    base = api_base()
+    base, headers = endpoint()
     try:
-        from resume_tailor.mcp_server.client import auth_headers
-
-        with _httpx.Client(base_url=base, timeout=5.0, headers=auth_headers()) as probe:
+        with _httpx.Client(base_url=base, timeout=5.0, headers=headers) as probe:
             probe.get("/api/config").raise_for_status()
         log.info("Backend reachable at %s", base)
     except Exception as exc:  # noqa: BLE001 - probe must never block startup
         log.warning(
-            "ResumeTailor backend is not reachable at %s (%s). "
-            "Start it with: uvicorn resume_tailor.web.app:app --reload --app-dir src",
+            "ResumeTailor is not reachable at %s (%s). Open the app, or check the home "
+            "server connection in Settings.",
             base,
-            exc,
+            type(exc).__name__,
         )
     mcp.run(transport="stdio")
 

@@ -212,16 +212,19 @@ def _artifact_disk_path(job_id: str, filename: str) -> str | None:
         from resume_tailor.pipeline import runs
 
         candidate = runs.run_dir(job_id) / filename
-        if candidate.exists():
+        if candidate.is_file():
             return str(candidate.resolve())
     except Exception:  # noqa: BLE001 - optional enrichment
         return None
     return None
 
 
+_HOME_DOWNLOAD = "Open the download link in a browser and sign in to your home server if asked."
+
+
 def _absolute_download_url(client: BackendClient, api_path: str) -> str:
     """Turn an API-relative path into a full URL against the client's base."""
-    base = str(client._http.base_url).rstrip("/")
+    base = client.base_url
     path = api_path if api_path.startswith("/") else f"/{api_path}"
     return f"{base}{path}"
 
@@ -245,7 +248,9 @@ async def get_artifact_paths(client: BackendClient, job_id: str) -> dict[str, An
         api_path = f"/api/jobs/{job_id}/{route_suffix}"
         try:
             await client.download_bytes(api_path)
-        except BackendError:
+        except BackendError as exc:
+            if client.home and exc.status_code != 404:
+                raise
             continue
         api_paths[kind] = api_path
         download_urls[kind] = _absolute_download_url(client, api_path)
@@ -257,7 +262,7 @@ async def get_artifact_paths(client: BackendClient, job_id: str) -> dict[str, An
         "api_paths": api_paths,
         "download_urls": download_urls,
         "disk_paths": disk,
-        "hint": (
+        "hint": _HOME_DOWNLOAD if client.home else (
             "For resume/cover .docx/.pdf, give the user a disk_path or download_url — "
             "the file contents are never inlined."
         ),
@@ -293,6 +298,8 @@ async def read_artifact(
         "size_bytes": len(raw),
         "download_url": download_url,
     }
+    if client.home:
+        out["message"] = _HOME_DOWNLOAD
     if disk_path:
         out["disk_path"] = disk_path
 
@@ -303,7 +310,7 @@ async def read_artifact(
         return out
 
     out["inline"] = False
-    out["message"] = (
+    out["message"] = _HOME_DOWNLOAD if client.home else (
         f"{filename} is a binary artifact ({len(raw)} bytes) and is never inlined. "
         "Open disk_path on the host, or download_url in a browser "
         "(http://127.0.0.1:8000/... while the backend is running)."

@@ -14,6 +14,8 @@ export type AgentClient = {
 
 export type AgentConnect = {
   clients: AgentClient[];
+  /** Which server the agent's tools talk to, in a sentence. */
+  tools_use: string;
   /** Paths inside the agent kit zip. */
   kit_files: string[];
 };

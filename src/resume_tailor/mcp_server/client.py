@@ -8,10 +8,14 @@ rather than dump a stack trace.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable
 from typing import Any
 
 import httpx
+
+from resume_tailor import config, workspace
+from resume_tailor.link import settings as link_settings
 
 #: Env override for the backend base URL. Claude Desktop launches with a minimal
 #: environment, so this is the only config the MCP process needs.
@@ -50,7 +54,30 @@ def _detail(payload: Any) -> str:
     return str(payload)
 
 
-def api_base() -> str:
+#: What still goes to the laptop app when a home server is linked: the applicant profile,
+#: the Answer book, the browser, and which profile is open (the link belongs to one
+#: profile, so switching the server's own would break it). Job-specific drafts and packets
+#: use the run on the server, even before the laptop has taken it.
+_LAPTOP_ROUTES = re.compile(
+    r"^/api/(?:applicant-profile|answer-memory|workspaces|browser|desktop|extension|"
+    r"applications/(?:open-tabs|[^/]+/(?:keep-tab|review-tab|review/refresh|corrections)))"
+    r"(?:/|$)"
+)
+
+
+def linked_server() -> link_settings.Connection | None:
+    """The stdio process has no web lifespan. Follow the desktop's profile switches
+    without bootstrapping, migrating or changing the registry."""
+    if os.environ.get("RESUME_TAILOR_API", "").strip() or config.is_server():
+        return None
+    if (config.DATA_ROOT / link_settings.FILENAME).is_file():
+        active = workspace.read_index().get("active_id")
+        if active and active != config.active_workspace_id():
+            config.set_active_workspace(active)
+    return link_settings.active()
+
+
+def _local_base() -> str:
     """Where the backend listens: ``RESUME_TAILOR_API``, else the URL the desktop app
     published (`security.read_server_url`; its port moves within 8000-8010), else the
     uvicorn default."""
@@ -61,15 +88,21 @@ def api_base() -> str:
 
 
 def _http_from_env() -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=api_base(), timeout=30.0, headers=auth_headers())
+    return httpx.AsyncClient(base_url=_local_base(), timeout=30.0, headers=_local_headers())
 
 
-def auth_headers() -> dict[str, str]:
+def _local_headers() -> dict[str, str]:
     """The session-token header when the server requires one (`web/security.py`)."""
     from resume_tailor.web.security import HEADER_NAME, read_client_token
 
     token = read_client_token()
     return {HEADER_NAME: token} if token else {}
+
+
+def endpoint() -> tuple[str, dict[str, str]]:
+    """Choose the URL and credentials together, including for the startup probe."""
+    home = linked_server()
+    return (home.url, home.headers()) if home else (_local_base(), _local_headers())
 
 
 class BackendClient:
@@ -93,15 +126,30 @@ class BackendClient:
         """
         self._http = http
         self._reconnect = reconnect
+        self._home: httpx.AsyncClient | None = None
+        self._from_env = False
 
     @classmethod
     def from_env(cls) -> BackendClient:
-        """Build a client against `api_base` with the session token, reconnecting."""
-        return cls(_http_from_env(), reconnect=_http_from_env)
+        """Keep the reconnecting local client separate from home-server credentials."""
+        client = cls(_http_from_env(), reconnect=_http_from_env)
+        client._from_env = True
+        return client
+
+    @property
+    def home(self) -> link_settings.Connection | None:
+        return linked_server() if self._from_env else None
+
+    @property
+    def base_url(self) -> str:
+        home = self.home
+        return home.url if home else str(self._http.base_url).rstrip("/")
 
     async def aclose(self) -> None:
         """Close the underlying httpx client."""
         await self._http.aclose()
+        if self._home:
+            await self._home.aclose()
 
     async def _request(
         self,
@@ -112,11 +160,26 @@ class BackendClient:
         params: dict[str, Any] | None = None,
     ) -> Any:
         """Issue one request; raise ``BackendError`` on connect or HTTP failure."""
+        home = self.home
+        remote = home and not _LAPTOP_ROUTES.match(path)
+        target = "home server" if remote else "laptop app"
         try:
-            response = await self._send(method, path, json=json, params=params)
-        except httpx.ConnectError as exc:
-            raise BackendError(_BACKEND_DOWN) from exc
+            if home and remote:
+                if self._home is None:
+                    self._home = httpx.AsyncClient(timeout=30.0)
+                response = await self._home.request(
+                    method, home.url + "/" + path.lstrip("/"), headers=home.headers(),
+                    json=json, params=params,
+                )
+                if response.is_redirect:
+                    raise BackendError("The home server requires sign-in. Check the connection in Settings.")
+            else:
+                response = await self._send(method, path, json=json, params=params)
         except httpx.HTTPError as exc:
+            if home:
+                raise BackendError(f"Could not reach the {target}.") from exc
+            if isinstance(exc, httpx.ConnectError):
+                raise BackendError(_BACKEND_DOWN) from exc
             raise BackendError(f"HTTP error talking to ResumeTailor: {exc}") from exc
 
         if response.status_code >= 400:
@@ -125,6 +188,8 @@ class BackendClient:
             except ValueError:
                 body = response.text
             detail = _detail(body.get("detail", body) if isinstance(body, dict) else body)
+            if home:
+                detail = f"ResumeTailor {target}: {detail}"
             raise BackendError(detail, status_code=response.status_code)
         if response.status_code == 204 or not response.content:
             return None
