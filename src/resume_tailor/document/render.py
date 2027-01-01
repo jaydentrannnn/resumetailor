@@ -13,8 +13,11 @@ import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from docxtpl import DocxTemplate, RichText
+from jinja2.exceptions import SecurityError
+from jinja2.sandbox import SandboxedEnvironment
 
 from .. import config
 from ..content.data import MasterResume
@@ -684,7 +687,7 @@ def render(
     # ("Tools & Languages") is emitted raw into the XML and swallowed as a malformed
     # entity, and RichText hyperlinks render as empty strings. With it, plain strings
     # are escaped and RichText is passed through untouched via its __html__ hook.
-    tpl.render(context, autoescape=True)
+    _fill(tpl, context)
 
     out = out or config.OUTPUT_DIR / "tailored.docx"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -693,6 +696,15 @@ def render(
     # without this the blue underline survives but clicks do not (Docker / soffice).
     _ensure_pdf_hyperlink_styles(out)
     return out
+
+
+def _fill(tpl: DocxTemplate, context: dict[str, Any]) -> None:
+    """Fill the template's tags. A .docx may come from anyone, and a plain Jinja
+    environment would let a tag in it reach Python itself and run anything."""
+    try:
+        tpl.render(context, jinja_env=SandboxedEnvironment(), autoescape=True)
+    except SecurityError as exc:
+        raise ValueError(f"This template has a tag that is not allowed: {exc}") from exc
 
 
 def build_letter_context(
@@ -787,7 +799,7 @@ def render_letter(
         layout=layout,
         settings=settings,
     )
-    tpl.render(context, autoescape=True)
+    _fill(tpl, context)
     out = out or config.OUTPUT_DIR / "cover_letter.docx"
     out.parent.mkdir(parents=True, exist_ok=True)
     tpl.save(out)

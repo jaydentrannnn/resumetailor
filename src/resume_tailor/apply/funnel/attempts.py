@@ -122,7 +122,7 @@ def _attached_uploads(app: store_models.Application) -> list[dict[str, Any]]:
     return [
         upload for upload in (fill.uploads if fill else [])
         if upload.get("artifact_path") and upload.get("uploaded_by_app")
-        and upload.get("verified")
+        and upload.get("verified") and config.own_path(str(upload["artifact_path"]))
     ]
 
 

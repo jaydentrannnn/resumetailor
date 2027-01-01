@@ -33,6 +33,7 @@ from pathlib import Path
 
 from .. import config
 from ..infra import telemetry, wait_clock
+from . import safe_docx
 
 
 #: Per-thread private Word instance kept alive between `keep_active` conversions.
@@ -260,6 +261,16 @@ def _convert_soffice(docx_path: Path, pdf_path: Path, *, keep_active: bool) -> N
 _BACKENDS = {"word": _convert_word, "soffice": _convert_soffice}
 
 
+@contextmanager
+def _openable(docx_path: Path) -> Iterator[Path]:
+    """The file to hand to the engine: on a server a copy that cannot load another file."""
+    if not config.is_server():
+        yield docx_path
+        return
+    with tempfile.TemporaryDirectory(prefix="rt_docx_") as folder:
+        yield safe_docx.alone(docx_path, Path(folder) / docx_path.name)
+
+
 @telemetry.stage("pdf_conversion")
 def convert(
     docx_path: Path, pdf_path: Path, *, keep_active: bool = False, backend: str | None = None
@@ -285,8 +296,8 @@ def convert(
                 with wait_clock.waiting("Waiting for PDF converter"):
                     _CONVERSION_LOCK.acquire()
         try:
-            with telemetry.span("pdf_engine"):
-                impl(docx_path, pdf_path, keep_active=keep_active)
+            with telemetry.span("pdf_engine"), _openable(docx_path) as source:
+                impl(source, pdf_path, keep_active=keep_active)
         finally:
             _CONVERSION_LOCK.release()
     except RuntimeError:
@@ -307,7 +318,12 @@ CONVERTIBLE_SUFFIXES = (".doc", ".odt", ".rtf")
 
 def to_docx(src: Path, outdir: Path) -> Path:
     """Convert a .doc/.odt/.rtf file to .docx with LibreOffice (whatever the PDF
-    backend is: Word's COM path only exports PDF). Raises RuntimeError on failure."""
+    backend is: Word's COM path only exports PDF). Raises RuntimeError on failure.
+
+    Not on a server: unlike a .docx (`safe_docx`), these cannot be checked for links to
+    other files before LibreOffice opens them."""
+    if config.is_server():
+        raise RuntimeError("Save this file as .docx in Word first, then upload it again.")
     outdir.mkdir(parents=True, exist_ok=True)
     produced = outdir / f"{src.stem}.docx"
     produced.unlink(missing_ok=True)

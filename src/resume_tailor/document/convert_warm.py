@@ -16,6 +16,7 @@ import threading
 from concurrent.futures import Future
 from pathlib import Path
 
+from .. import config
 from . import convert
 
 IDLE_SECONDS = 90.0
@@ -45,11 +46,11 @@ def _loop() -> None:
         if job is _STOP:
             _release()
             return
-        future, docx_path, pdf_path = job
+        future, work = job
         if not future.set_running_or_notify_cancel():
             continue
         try:
-            future.set_result(convert.convert(docx_path, pdf_path, keep_active=True))
+            future.set_result(work())
         except BaseException as exc:  # noqa: BLE001 - handed to the caller
             future.set_exception(exc)
 
@@ -72,7 +73,8 @@ def to_pdf(docx_path: Path, pdf_path: Path) -> Path:
     """Convert on the preview thread, keeping its Word warm for the next preview."""
     _ensure_worker()
     future: Future = Future()
-    _JOBS.put((future, docx_path, pdf_path))
+    work = config.carry_person(lambda: convert.convert(docx_path, pdf_path, keep_active=True))
+    _JOBS.put((future, work))
     return future.result()
 
 

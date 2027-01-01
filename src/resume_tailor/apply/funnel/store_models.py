@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import AfterValidator, BaseModel, Field, PrivateAttr
 
+from resume_tailor import config
 from resume_tailor.apply.funnel.screen import ScreenResult
 from resume_tailor.pipeline.posting_guard import GuardFindings
 
@@ -177,6 +178,11 @@ class OutcomeEvent(BaseModel):
     voided_at: str | None = None
 
 
+#: A file or folder a saved row names. Reading a row on a server empties one that is not
+#: this person's own (`config.own_path`): they can import rows that name any file.
+StoredPath = Annotated[str, AfterValidator(lambda path: path if config.own_path(path) else "")]
+
+
 class SubmissionAttempt(BaseModel):
     """What was sent: an immutable copy of the files at the moment the row became
     submitted (`attempts.record`). ``confirmed`` is True only when the app itself
@@ -188,7 +194,7 @@ class SubmissionAttempt(BaseModel):
     submitted_at: str
     method: Literal["auto", "manual", "monitor"]
     confirmed: bool = False
-    snapshot_dir: str = ""
+    snapshot_dir: StoredPath = ""
     #: File name in ``snapshot_dir`` -> SHA-256.
     files: dict[str, str] = Field(default_factory=dict)
     #: The names in ``files`` the app itself attached to the form (``attached/...``,
@@ -256,7 +262,7 @@ class Application(BaseModel):
     status: ApplicationStatus = "discovered"
     status_history: list[StatusChange] = Field(default_factory=list)
     discovered_at: str = ""
-    jd_text_path: str | None = None
+    jd_text_path: StoredPath | None = None
     screen: ScreenResult | None = None
     job_id: str | None = None
     reused_from_job_id: str | None = None
