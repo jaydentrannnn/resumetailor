@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up ResumeTailor
+Requires=docker.service
+After=docker.service
+RequiresMountsFor=/mnt/rt-backup
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/resumetailor/deploy/backup.sh
