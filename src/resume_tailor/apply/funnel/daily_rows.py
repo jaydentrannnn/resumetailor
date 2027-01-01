@@ -171,13 +171,19 @@ def fetch_target(app: store_models.Application) -> tuple[str, str | None]:
     return url, None if identity.is_placeholder_key(key) else key
 
 
+#: Sources whose saved description came from the applicant's own browser: the extension,
+#: and a linked laptop app (`link.server_side`).
+_CAPTURED_BY = frozenset({"extension", "laptop"})
+
+
 def _captured_jd(app: store_models.Application) -> fetch_jd.FetchResult | None:
     """The text the browser extension sent for this row, instead of fetching it again.
 
     A captured page (LinkedIn, Handshake, a careers page behind a login) often cannot be
     fetched without the applicant's session, so Prepare reuses what was captured.
     """
-    if app.source != "extension" or not app.jd_text_path:
+    seen_by = {app.source, *(ref.source for ref in app.source_refs)}
+    if not (seen_by & _CAPTURED_BY) or not app.jd_text_path:
         return None
     try:
         text = Path(app.jd_text_path).read_text(encoding="utf-8")

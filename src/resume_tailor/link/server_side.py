@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import ntpath
+import re
 import tempfile
 import zipfile
 from collections.abc import Iterator
@@ -34,8 +34,12 @@ log = logging.getLogger(__name__)
 
 #: A resume with warnings to read first is offered too: the laptop asks for that review.
 _LAPTOP_SETTLES = frozenset({"resume_quality_ack_required"})
-#: `run.json` report fields that name a file on this computer.
-_REPORT_PATHS = ("out_path", "calibration_source")
+#: `run.json` report fields that name, or quote, a file on this computer.
+_REPORT_PATHS = ("out_path", "calibration_source", "calibration_rejection", "warnings")
+#: The folders of an absolute path in running text (never a URL's).
+_FOLDERS = re.compile(
+    r'(?<!\w)[A-Za-z]:[\\/](?:[^\\/:*?"<>|\r\n]+[\\/])*|(?<![\w:/])/(?:[^/\s:]+/)+'
+)
 #: Most rows one Prepare takes (`ApplyOperationRequest.application_ids`).
 _MAX_PREPARE = 500
 
@@ -105,11 +109,18 @@ def _run_files(run_dir: Path) -> dict[str, bytes]:
 
 
 def _without_paths(run_json: bytes) -> bytes:
+    """The run record with file names only, where its report names files here."""
+
+    def strip(value: object) -> object:
+        if isinstance(value, list):
+            return [strip(item) for item in value]
+        return _FOLDERS.sub("", value) if isinstance(value, str) else value
+
     run = json.loads(run_json)
     report = run.get("report")
     for name in _REPORT_PATHS if isinstance(report, dict) else ():
-        if isinstance(report.get(name), str):
-            report[name] = ntpath.basename(report[name])
+        if name in report:
+            report[name] = strip(report[name])
     return json.dumps(run, indent=2, ensure_ascii=False).encode()
 
 
@@ -206,18 +217,24 @@ def _track(posting: models.PostingUp) -> store_models.Application:
         {name: value for name, value in posting.row.items() if name in models.ROW_FIELDS}
     )
     text = jd_input.from_text(posting.jd_text, "laptop") if posting.jd_text.strip() else None
+    # Found by the laptop's id too from now on; a description it read itself is used as it
+    # is (`daily_rows._captured_jd`), since this server may not be able to open the page.
+    refs = [*sent.source_refs, _ref(sent, sent.source), *([_ref(sent, "laptop")] if text else [])]
     existing = _find(sent)
     if existing is None:
-        _want(sent, posting)
-        _add_jd(sent, text)
-        store.set_status(sent, "jd_fetched" if text else "discovered", note="sent from the laptop")
-        return store.upsert(sent)
+        new = sent.model_copy(deep=True)
+        for ref in refs:
+            store.add_source_ref(new, ref)
+        _want(new, posting)
+        _add_jd(new, text)
+        store.set_status(new, "jd_fetched" if text else "discovered", note="sent from the laptop")
+        if store.add(new):
+            return new
 
     def add(app: store_models.Application) -> None:
-        own = store_models.SourceRef(source=sent.source, source_job_id=sent.source_job_id)
-        for ref in (*sent.source_refs, own):  # found by the laptop's id too from now on
+        for ref in refs:
             store.add_source_ref(app, ref)
-        if app.status in store_models.TERMINAL_STATUSES:
+        if app.status in store_models.SETTLED_STATUSES:
             return
         if text is not None and (posting.prepare or not app.jd_text_path):
             app.posting_guard = sent.posting_guard
@@ -229,15 +246,25 @@ def _track(posting: models.PostingUp) -> store_models.Application:
             app.archived_at = None
             _want(app, posting)
 
-    return store.update(existing.source_job_id, add)
+    key = existing.source_job_id if existing else store_models._registry_key(sent)
+    return store.update(key, add)
+
+
+def _ref(sent: store_models.Application, source: str) -> store_models.SourceRef:
+    return store_models.SourceRef(source=source, source_job_id=sent.source_job_id)
 
 
 def _find(sent: store_models.Application) -> store_models.Application | None:
     """By the posting's own key, else by where it was seen: a source's id alone (often a
-    short number) could name another source's job."""
+    short number) could name another source's job. The extension is the exception: it notes
+    the employer's page of a job-board posting by that page's own key."""
     index = store.build_index(store.rows_view())
     seen = [(ref.source, ref.source_job_id) for ref in (sent, *sent.source_refs)]
-    keys = [store_models._registry_key(sent), *(index.by_source_ref.get(ref, "") for ref in seen)]
+    keys = [
+        store_models._registry_key(sent),
+        *(source_job_id for source, source_job_id in seen if source == "extension"),
+        *(index.by_source_ref.get(ref, "") for ref in seen),
+    ]
     return next((index.by_canonical[key] for key in keys if key in index.by_canonical), None)
 
 
@@ -264,7 +291,7 @@ def start_wanted() -> None:
         rows = [
             app.source_job_id for app in store.rows_view().values()
             if app.link and app.link.wanted == wanted and not app.archived_at
-            and app.status not in store_models.TERMINAL_STATUSES
+            and app.status not in store_models.SETTLED_STATUSES
         ]
         free = [server_id for server_id in rows if not operations.row_busy(server_id)]
         for batch in batched(free, _MAX_PREPARE, strict=False):

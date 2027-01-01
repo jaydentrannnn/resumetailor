@@ -62,6 +62,9 @@ TERMINAL_STATUSES: frozenset[ApplicationStatus] = frozenset(
     {"submitted", "interview", "rejected", "ghosted", "skipped"}
 )
 
+#: Closed, or maybe sent already: no background work may move these on by itself.
+SETTLED_STATUSES: frozenset[ApplicationStatus] = TERMINAL_STATUSES | {"submit_unconfirmed"}
+
 #: Discovery/screen/tailor stages before a packet is ``ready``.
 PRE_READY_STATUSES: frozenset[ApplicationStatus] = frozenset(
     {
@@ -220,6 +223,9 @@ class LinkState(BaseModel):
     taken_at: str = ""
     #: Server: ids of the laptop's status changes already applied (`models.change_id`).
     received: list[str] = Field(default_factory=list)
+    #: Server: the closing status it took from the laptop. While the row still has it, the
+    #: laptop's next change is a correction; a status set here is never undone from there.
+    followed: ApplicationStatus | Literal[""] = ""
     #: Server: a Prepare the laptop asked for that has not started ("force": tailor again
     #: even though a resume exists).
     wanted: Literal["", "prepare", "force"] = ""

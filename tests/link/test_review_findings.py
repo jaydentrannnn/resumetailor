@@ -1,5 +1,5 @@
-"""Findings of the independent review of the server side: each test shows one bug and fails
-until it is fixed. The passing ones at the end pin rules the review checked."""
+"""What an independent review of the server side found (2027-01-01): a Prepare that stops,
+requests in parallel, mail read here, and runs or paths the two computers don't share."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def _sha(job_id: str) -> str:
     return hashlib.sha256(f"%PDF {job_id}".encode()).hexdigest()
 
 
-# --- 1. A Prepare that stops puts back an old copy of the row ----------------------------
+# --- 1. A Prepare that stops puts the row back -------------------------------------------
 
 
 def test_a_stopped_prepare_keeps_what_the_laptop_sent(client, prepare):  # noqa: F811

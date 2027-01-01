@@ -35,20 +35,21 @@ def rebase(workspace_id: str) -> int:
     paths = config.workspace_paths(workspace_id)
     roots = (paths["OUTPUT_DIR"], paths["DATA_DIR"], paths["TEMPLATES_DIR"])
     changed = _rebase_rows(db.db_path(paths["DATA_DIR"]), roots)
-    for path in _files(paths["OUTPUT_DIR"], paths["APPLICANT_PROFILE_PATH"]):
+    data_files = (paths["APPLICANT_PROFILE_PATH"], paths["APPLICATIONS_PATH"])
+    for path in _files(paths["OUTPUT_DIR"], data_files):
         changed += _rebase_file(path, roots)
     return changed
 
 
-def _files(output: Path, applicant_profile: Path) -> Iterator[Path]:
-    """The JSON files that store paths. Not the copies of what was sent
+def _files(output: Path, data_files: tuple[Path, ...]) -> Iterator[Path]:
+    """The JSON files that store paths (``applications.json`` is there only in a profile
+    not opened since rows moved to the database). Not the copies of what was sent
     (``attempts/``, ``fills/``): those are kept exactly as they were, with their hashes."""
     yield from output.glob("jobs/*/run.json")
     yield from output.glob("jobs/*/packet.json")
     yield from output.glob("applications/*/fill.json")
     yield from output.glob("applications/_by_id/*/fill.json")
-    if applicant_profile.is_file():
-        yield applicant_profile
+    yield from (path for path in data_files if path.is_file())
 
 
 def _rebase_rows(db_file: Path, roots: tuple[Path, ...]) -> int:

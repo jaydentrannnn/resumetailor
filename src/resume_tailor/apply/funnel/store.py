@@ -368,15 +368,23 @@ def _merge_into(
     user marked it submitted, skipped, ...), the terminal status is kept and a note says
     what arrived late: a background fill must never un-submit a row. That holds even
     when the caller read the row after it became terminal (its object is refreshed in
-    place by each `upsert`); only `undo_terminal` leaves a terminal status.
+    place by each `upsert`); only `undo_terminal` leaves a terminal status. A "maybe sent"
+    row is kept the same way from a caller that had not seen that status yet.
     """
     merged = stored.model_copy(deep=True)
     merged._base = None
     keep_status = (
         app.status != base.status
-        and stored.status in store_models.TERMINAL_STATUSES
         and app.status not in store_models.TERMINAL_STATUSES
         and not app._undoing_terminal
+        and (
+            stored.status in store_models.TERMINAL_STATUSES
+            or (
+                stored.status == "submit_unconfirmed"
+                and base.status != stored.status
+                and app.status != stored.status
+            )
+        )
     )
     for name in type(app).model_fields:
         if name in _MERGE_SKIP:
@@ -458,6 +466,16 @@ def upsert(app: store_models.Application) -> store_models.Application:
         return app
 
 
+def add(app: store_models.Application) -> bool:
+    """`upsert` a row built in memory, unless one with its key was saved meanwhile (then
+    nothing is written and the caller updates that one)."""
+    with _txn():
+        if store_models._registry_key(app) in _snapshot():
+            return False
+        upsert(app)
+        return True
+
+
 def update(
     key: str, mutate: Callable[[store_models.Application], None]
 ) -> store_models.Application:
@@ -487,8 +505,9 @@ def patch(key: str, **fields: Any) -> store_models.Application:
 def restore(previous: store_models.Application) -> store_models.Application:
     """Put back an earlier copy of a row, e.g. after a failed Prepare refresh.
 
-    Unlike `upsert`, every field returns to ``previous`` except what the user owns:
-    the stored ``notes``, and a terminal status set since (kept, with a note).
+    Unlike `upsert`, every field returns to ``previous`` except what the work being put
+    back never owned: the stored ``notes``, the record of what was sent and answered, the
+    link to the row's other copy, and a settled status set since (kept, with a note).
     """
     with _txn():
         apps = _snapshot()
@@ -500,7 +519,10 @@ def restore(previous: store_models.Application) -> store_models.Application:
         if found is not None:
             stored = apps[found]
             row.notes = stored.notes
-            if stored.status in store_models.TERMINAL_STATUSES and stored.status != previous.status:
+            row.attempts = [attempt.model_copy(deep=True) for attempt in stored.attempts]
+            row.outcome_events = [event.model_copy() for event in stored.outcome_events]
+            row.link = stored.link.model_copy(deep=True) if stored.link else None
+            if stored.status in store_models.SETTLED_STATUSES and stored.status != previous.status:
                 row.status = stored.status
                 row.archived_at = stored.archived_at
                 row.status_history = [change.model_copy() for change in stored.status_history]

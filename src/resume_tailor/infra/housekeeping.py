@@ -86,7 +86,9 @@ def _referenced_jobs() -> set[str]:
 
     refs: set[str] = set()
     for app in store.load_all().values():
-        refs.update(j for j in (app.job_id, app.reused_from_job_id) if j)
+        # A laptop may still send the run it took, after a newer one was made here.
+        taken = app.link.run_id if app.link else ""
+        refs.update(j for j in (app.job_id, app.reused_from_job_id, taken) if j)
     return refs
 
 

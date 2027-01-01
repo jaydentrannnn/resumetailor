@@ -306,12 +306,20 @@ def test_what_was_sent_is_the_laptops_run_not_a_newer_one(client):
     assert sent.files["tailored.pdf"] == hashlib.sha256(b"%PDF run1").hexdigest()
 
 
-@pytest.mark.parametrize("run_id", ["", "..", "../../secrets", "missing"])
-def test_a_run_the_server_lacks_is_ignored(client, run_id):
+@pytest.mark.parametrize("run_id", ["", "..", "../../secrets"])
+def test_a_run_id_that_is_none_is_ignored(client, run_id):
     _run("run1")
     _row()
     _send(client, ("submitted", "sent"), run_id=run_id)
     assert store.get("a").job_id == "run1" and store.get("a").status == "submitted"
+
+
+def test_a_sent_run_the_server_lacks_is_never_replaced_by_another(client):
+    _run("run1")
+    _row()
+    _send(client, ("submitted", "sent"), run_id="only-on-the-laptop")
+    sent = attempts.latest(store.get("a"))
+    assert "tailored.pdf" not in sent.files and "laptop" in sent.error
 
 
 def test_finishing_a_row_takes_it_from_a_running_prepare(client, monkeypatch):
