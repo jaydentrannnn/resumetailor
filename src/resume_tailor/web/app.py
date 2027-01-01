@@ -337,6 +337,7 @@ from resume_tailor.web.routes import (  # noqa: E402, I001
     jd as _jd_routes,
     jobs as _jobs_routes,
     libraries as _libraries_routes,
+    link as _link_routes,
     mail_account as _mail_account_routes,
     mail_messages as _mail_messages_routes,
     mail_updates as _mail_updates_routes,
@@ -370,6 +371,7 @@ for _router in (
     _cover_letter_routes, _template_edit_routes, _vertex_routes, _desktop_routes,
     _mail_updates_routes, _pay_routes, _company_research_routes, _evidence_routes,
     _tracker_routes, _mail_account_routes, _mail_messages_routes, _agent_connect_routes,
+    _link_routes,
 ):
     app.include_router(_router.router)
 
