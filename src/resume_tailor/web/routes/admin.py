@@ -121,12 +121,10 @@ def change(request: Request, person_id: str, body: PersonChange) -> AdminPerson:
 def _save_permissions(
     me: store.Person, person: store.Person, wanted: permissions.Permissions
 ) -> None:
-    before = permissions.of(person.id).model_dump()
+    before = permissions.of(person.id)
     permissions.save(person.id, wanted)
-    changed = [f"{name}: {value}" for name, value in wanted.model_dump().items()
-               if value != before[name]]
-    if changed:
-        admin_log.add(me, "changed permissions", person, "; ".join(changed))
+    if changed := permissions.changes(before, wanted):
+        admin_log.add(me, "changed permissions", person, changed)
 
 
 # ---- Sign-ins --------------------------------------------------------------------------

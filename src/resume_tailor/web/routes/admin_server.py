@@ -88,7 +88,7 @@ def server() -> ServerHealth:
 def save_settings(request: Request, body: permissions.ServerSettings) -> ServerHealth:
     permissions.save_server(body)
     admin_log.add(admin(request), "changed the server's limits",
-                  detail=f"jobs_at_once: {body.jobs_at_once}")
+                  detail=f"Jobs at once: {body.jobs_at_once}")
     jobs.get_queue().look_again()
     return server()
 

@@ -111,7 +111,11 @@ def test_permissions_are_checked_and_logged(ann, bea):
     assert ok(ann.patch(where, json={"permissions": wanted}))["permissions"] == wanted
     action, name, detail = log()[0]
     assert (action, name) == ("changed permissions", "Bea")
-    assert "nightly_limit: 3" in detail and "storage_mb" not in detail
+    assert detail == "AI: my key; Models: gemini-4-hydrogen; Resumes per night: 3"
+    wanted |= {"mail": True, "monthly_usd": 7.5, "storage_mb": 500}
+    ok(ann.patch(where, json={"permissions": wanted}))
+    assert log()[0][2] == "Monthly limit: $7.50; Email checks: on; Storage: 500 MB"
+    assert set(permissions._LABELS) == set(permissions.Permissions.model_fields)
 
 
 def test_sign_ins_are_made_and_ended(ann, bea, monkeypatch):
@@ -252,7 +256,7 @@ def test_the_servers_state_and_limits(ann, bea, queue, monkeypatch):
     assert health["settings"] == {"jobs_at_once": 2} and permissions.server().jobs_at_once == 2
     job = health["jobs"][0]
     assert (job["person"], job["status"], job["nightly"]) == ("Bea", "queued", True)
-    assert ok(ann.get("/api/admin/log"))[0]["detail"] == "jobs_at_once: 2"
+    assert ok(ann.get("/api/admin/log"))[0]["detail"] == "Jobs at once: 2"
 
 
 def test_the_computer_under_the_app_is_asked_by_name(ann, monkeypatch):

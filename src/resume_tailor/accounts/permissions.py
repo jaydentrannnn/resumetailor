@@ -40,6 +40,28 @@ class Permissions(BaseModel):
     storage_mb: int = Field(2048, ge=100, le=100_000)
 
 
+_LABELS = {
+    "ai": "AI", "models": "Models", "monthly_usd": "Monthly limit", "nightly": "Nightly run",
+    "nightly_limit": "Resumes per night", "jobs_at_once": "Jobs at once",
+    "mail": "Email checks", "job_search": "Job search", "storage_mb": "Storage",
+}
+_AI_WORDS = {"own": "their own key", "granted": "my key", "none": "none"}
+
+
+def changes(before: Permissions, after: Permissions) -> str:
+    """What differs, in the admin page's own words, for its log."""
+    words = {
+        "ai": _AI_WORDS[after.ai], "models": ", ".join(after.models) or "none",
+        "monthly_usd": f"${after.monthly_usd:,.2f}", "storage_mb": f"{after.storage_mb} MB",
+    }
+    old, parts = before.model_dump(), []
+    for name, value in after.model_dump().items():
+        if value != old[name]:
+            plain = ("on" if value else "off") if isinstance(value, bool) else str(value)
+            parts.append(f"{_LABELS[name]}: {words.get(name, plain)}")
+    return "; ".join(parts)
+
+
 class ServerSettings(BaseModel):
     """Limits for the whole server."""
 
