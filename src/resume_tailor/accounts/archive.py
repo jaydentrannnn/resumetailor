@@ -61,7 +61,7 @@ def _forget_secrets(person: store.Person) -> None:
                 mail_sync.forget()
                 db.drop_deleted(db.connect(db.db_path(config.APPLICATIONS_PATH.parent)))
         db.close_all()
-        for root, _folders_, files in os.walk(config.DATA_ROOT):
+        for root, _, files in os.walk(config.DATA_ROOT):
             for name in _SECRET_FILES.intersection(files):
                 (Path(root) / name).unlink()
 
