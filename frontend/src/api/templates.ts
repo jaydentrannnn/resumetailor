@@ -60,6 +60,16 @@ export async function calibrateTemplate(): Promise<CalibrateResult> {
   return measurement(await request<CalibrationJob>(calibrationPath, { method: "POST" }));
 }
 
+/** The current person's page-fit job, including one that is still running after a reload. */
+export function calibrationJob(): Promise<CalibrationJob> {
+  return request<CalibrationJob>(calibrationPath);
+}
+
+/** Wait for a job that is already running, the same way a fresh Tune click does. */
+export function followCalibration(job: CalibrationJob): Promise<CalibrateResult> {
+  return measurement(job);
+}
+
 export type TemplateProfileSummary = {
   exists: boolean;
   schema_version: number | null;

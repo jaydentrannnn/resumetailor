@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   activateTemplateLibrary,
   calibrateTemplate,
+  calibrationJob,
+  followCalibration,
   installDefaultTemplate,
   uploadTemplate,
 } from "./templates";
@@ -61,6 +63,17 @@ it("surfaces a measurement error without undoing an install", async () => {
   expect(saved.ok).toBe(true);
   expect(saved.calibrationError).toContain("No PDF engine");
   expect(saved.log).toContain("saved");
+});
+
+it("resumes a measurement that was already running after a reload", async () => {
+  vi.useFakeTimers();
+  const fetch = replies(running, done);
+  const job = await calibrationJob();
+  expect(job).toEqual(running);
+  const measurement = followCalibration(job);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(await measurement).toEqual(result);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it.each([activateTemplateLibrary, installDefaultTemplate])(

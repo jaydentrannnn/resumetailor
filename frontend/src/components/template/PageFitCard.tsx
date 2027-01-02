@@ -1,6 +1,11 @@
 import { Tile } from "../ui";
-import { useState } from "react";
-import { calibrateTemplate, type CalibrationInfo } from "../../api";
+import { useEffect, useState } from "react";
+import {
+  calibrateTemplate,
+  calibrationJob,
+  followCalibration,
+  type CalibrationInfo,
+} from "../../api";
 import { describe } from "../../lib/errors";
 import { useToast } from "../../lib/toast";
 import { useTemplateState } from "../../state/templateState";
@@ -19,14 +24,17 @@ export function PageFitCard({ calibration }: { calibration: CalibrationInfo }) {
   const tuned = calibration.source !== "fallback" && !!calibration.calibrated_at;
   const status = !tuned ? "Not tuned yet" : calibration.stale ? "Out of date" : "Tuned";
 
+  async function show(result: Awaited<ReturnType<typeof calibrateTemplate>>) {
+    setLog([result.log, ...result.warnings.map((w) => `warning: ${w}`)].join("\n").trim());
+    if (result.ok) toast.success("Page fit tuned for this template");
+    else toast.error("Couldn't tune page fit", result.log.split("\n")[0]);
+    await refresh();
+  }
+
   async function tune() {
     setRunning(true);
     try {
-      const result = await calibrateTemplate();
-      setLog([result.log, ...result.warnings.map((w) => `warning: ${w}`)].join("\n").trim());
-      if (result.ok) toast.success("Page fit tuned for this template");
-      else toast.error("Couldn't tune page fit", result.log.split("\n")[0]);
-      await refresh();
+      await show(await calibrateTemplate());
     } catch (reason) {
       const message = describe(reason).detail;
       setLog(message);
@@ -35,6 +43,43 @@ export function PageFitCard({ calibration }: { calibration: CalibrationInfo }) {
       setRunning(false);
     }
   }
+
+  useEffect(() => {
+    let cancelled = false;
+    void calibrationJob()
+      .then(async (job) => {
+        if (cancelled) return;
+        if (job.state === "running") {
+          setRunning(true);
+          try {
+            const result = await followCalibration(job);
+            if (!cancelled) await show(result);
+          } catch (reason) {
+            if (!cancelled) {
+              const message = describe(reason).detail;
+              setLog(message);
+              toast.error("Couldn't tune page fit", message);
+            }
+          } finally {
+            if (!cancelled) setRunning(false);
+          }
+        } else if (job.state === "error" && job.error) {
+          setLog(job.error);
+        } else if (job.state === "done" && job.result) {
+          setLog(
+            [job.result.log, ...job.result.warnings.map((w) => `warning: ${w}`)].join("\n").trim(),
+          );
+        }
+      })
+      .catch(() => {
+        /* The card still shows the last saved measurement. */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Resume only the measurement that was already running when the page opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <Tile>
