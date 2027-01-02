@@ -187,14 +187,17 @@ esac
         self.run_script("public.sh", "new.example.com", stdin=inputs.replace("aud", "$(id)"),
                         expected=1)
         self.assertIn("new-secret", address.read_text())
-        for action in ("link", "code"):
-            self.run_script("accounts.sh", action, "Guest")
-            self.run_script("accounts.sh", action, "Guest", "--public")
+        # Links work over Tailscale only: on the public address Cloudflare signs people in.
+        self.run_script("accounts.sh", "link", "Guest", "--public", expected=1)
+        self.run_script("accounts.sh", "link", "Guest")
+        self.run_script("accounts.sh", "code", "Guest")
+        self.run_script("accounts.sh", "code", "Guest", "--public")
         calls = self.log.read_text()
         self.assertIn("--profile public", calls)
-        for action in ("link", "code"):
-            for name in ("test.net.ts.net", "new.example.com"):
-                self.assertIn(f"{action} Guest https://{name}", calls)
+        for made in ("link Guest https://test.net.ts.net", "code Guest https://test.net.ts.net",
+                     "code Guest https://new.example.com"):
+            self.assertIn(made, calls)
+        self.assertNotIn("link Guest https://new.example.com", calls)
         for secret in ("pass-secret", "tunnel-key", "new-secret"):
             self.assertNotIn(secret, calls + result.stdout + result.stderr)
 
