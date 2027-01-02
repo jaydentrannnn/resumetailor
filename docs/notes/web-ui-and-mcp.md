@@ -1313,3 +1313,20 @@ scripts as root, could therefore remove any file the process can reach. Two chan
   Copying a profile had no check at all.
 - **Job search off** now also covers testing a source, reading a list's format or categories,
   and looking up a board. Only "Find" and the nightly run asked before.
+
+## 2027-01-02: what a Semgrep scan led to
+
+Semgrep 1.190 over the whole repository (security, secrets, OWASP, Python, React, Docker,
+GitHub Actions, Rust packs). No secret, injection or unsafe file access. Checked by hand and
+left: SHA-1 only names things, every SQL string is built from fixed column names, and lxml 6
+does not load files named in a document. Two things changed:
+
+- **The mailbox password goes only to the server it was typed for.** It was saved before the
+  address, so a save that failed halfway sent the new password to the old server at the next
+  check; and a changed server name with an empty password field sent it the saved one. Now
+  `mail_sync.replace_password` takes the old account out first, `credentials` reads both as a
+  pair, and another server needs the password again (Test too). Same rule as the connection
+  to a home server (`link/settings.py`).
+- **Release builds use fixed versions.** Actions are pinned to a commit, `@tauri-apps/cli` and
+  `pyinstaller` to a version. They run in the job that holds the updater's signing key, so a
+  moved tag could have shipped a signed update to everyone. Raise them by hand.

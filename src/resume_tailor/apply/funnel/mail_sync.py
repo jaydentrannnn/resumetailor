@@ -129,6 +129,34 @@ def set_password(value: str) -> None:
     secret_store.set(_secret_name(), value)
 
 
+def replace_password(account: mail_imap.MailAccount, value: str) -> None:
+    """Save the password of ``account``, which the caller saves right after this.
+
+    Another account is taken out first, so the new password never goes to its server.
+    It comes back only if its own password is still the saved one."""
+    old = load().imap
+    if old is None or old == account:
+        set_password(value)
+        return
+    before = password()
+    update(lambda s: setattr(s, "imap", None))
+    try:
+        set_password(value)
+    except Exception:
+        if password() == before:
+            update(lambda s: setattr(s, "imap", old))
+        raise
+
+
+def credentials() -> tuple[mail_imap.MailAccount | None, str]:
+    """The account and its own password, also while `replace_password` runs.
+
+    That takes the old account out before it saves a password, so an account that is
+    still there after the password was read belongs to it."""
+    account, secret = load().imap, password()
+    return (account, secret) if load().imap == account else (None, "")
+
+
 def forget() -> Settings:
     """Remove the account, its password and the stored email text; mail already read
     stays as proposals."""
@@ -209,15 +237,15 @@ def _run() -> mail_inbox.IngestResult | None:
     started = datetime.now(UTC)
     at = started.isoformat(timespec="seconds")
     settings = load()
-    secret = password()
-    if settings.imap is None or not secret:
+    account, secret = credentials()
+    if account is None or not secret:
         _record_error("Set up the email account first (server, username and password).", at)
         return None
     apps = list(store.rows_view().values())
     since = since_date(settings, apps, started.date())
     companies = sorted({app.company for app in _employer_rows(apps) if app.company})
     try:
-        mails = mail_imap.fetch(settings.imap, secret, since=since, companies=companies,
+        mails = mail_imap.fetch(account, secret, since=since, companies=companies,
                                 block=settings.blocked_senders)
     except mail_imap.MailError as exc:
         _log.info("mail check failed: %s", type(exc).__name__)
@@ -255,13 +283,13 @@ def _run() -> mail_inbox.IngestResult | None:
 def _connected() -> tuple[mail_imap.MailAccount, str, dict]:
     """The account, its password and what the live reads need from the profile."""
     permissions.check("mail")
-    settings, secret = load(), password()
-    if settings.imap is None or not secret:
+    account, secret = credentials()
+    if account is None or not secret:
         raise mail_imap.MailAuthError("Set up the email account first (Settings > Email).")
     apps = _employer_rows(list(store.rows_view().values()))
-    return settings.imap, secret, {
+    return account, secret, {
         "companies": sorted({app.company for app in apps if app.company}),
-        "block": settings.blocked_senders,
+        "block": load().blocked_senders,
     }
 
 

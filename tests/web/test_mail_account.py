@@ -3,7 +3,10 @@ Tracker shows of it (`routes/tracker.py`, `routes/mail_updates.py` undo)."""
 
 from __future__ import annotations
 
+import contextlib
 import threading
+
+import pytest
 
 from resume_tailor.apply.funnel import (
     mail_imap,
@@ -13,6 +16,7 @@ from resume_tailor.apply.funnel import (
     store_models,
 )
 from resume_tailor.apply.funnel import store as apply_store
+from resume_tailor.infra import secret_store
 from resume_tailor.web.routes import mail_account
 
 ACCOUNT = {"host": "mail.example.com", "port": 993, "username": "me@example.com"}
@@ -81,6 +85,58 @@ def test_test_connection_tells_a_refused_login_from_an_unreachable_server(client
     c.put("/api/mail/account", json={**ACCOUNT, "password": "saved-pw"})
     assert c.post("/api/mail/account/test", json={}).json() == {"folders": 4}
     assert calls[-1] == ("mail.example.com", "saved-pw")
+
+
+def test_a_saved_password_goes_only_to_the_server_it_was_typed_for(client, monkeypatch):
+    c, _q = client
+    calls = []
+    monkeypatch.setattr(mail_account.mail_imap, "test", lambda *a: calls.append(a) or 1)
+    c.put("/api/mail/account", json={**ACCOUNT, "password": "saved-pw"})
+    other = {**ACCOUNT, "host": "mail.elsewhere.example"}
+
+    for answer in (c.post("/api/mail/account/test", json=other),
+                   c.put("/api/mail/account", json=other)):
+        assert answer.status_code == 422 and "password again" in answer.json()["detail"]
+    assert not calls and mail_sync.load().imap.host == ACCOUNT["host"]
+
+    # The same server in capitals, or another port or username there, keeps it.
+    same = {**ACCOUNT, "host": "MAIL.example.com", "port": 143}
+    assert c.post("/api/mail/account/test", json=same).status_code == 200
+    assert c.put("/api/mail/account", json={**other, "password": "new-pw"}).status_code == 200
+    assert mail_sync.credentials() == (mail_imap.MailAccount(**other), "new-pw")
+
+
+@pytest.mark.parametrize("fails", ["password", "account"])
+def test_a_failed_change_never_pairs_the_new_password_with_the_old_server(
+    client, monkeypatch, fails
+):
+    c, _q = client
+    c.put("/api/mail/account", json={**ACCOUNT, "password": "old-pw"})
+    sent, real_set, real_update, seen = [], mail_sync.set_password, mail_sync.update, []
+
+    def set_password(value):
+        seen.append(mail_sync.credentials())  # a check that starts at this moment
+        if fails == "password":
+            raise secret_store.SecretStoreError("keychain write failed")
+        real_set(value)
+        seen.append(mail_sync.credentials())
+
+    def update(mutate):
+        if fails == "account" and mail_sync.password() == "new-pw":
+            raise OSError("disk full")
+        return real_update(mutate)
+
+    change = {**ACCOUNT, "host": "mail.elsewhere.example", "password": "new-pw"}
+    with monkeypatch.context() as broken, contextlib.suppress(OSError):
+        broken.setattr(mail_sync, "set_password", set_password)
+        broken.setattr(mail_sync, "update", update)
+        assert c.put("/api/mail/account", json=change).status_code == 503
+
+    assert seen and all(account is None for account, _secret in seen)
+    monkeypatch.setattr(mail_sync.mail_imap, "fetch",
+                        lambda account, secret, **_k: sent.append((account.host, secret)) or [])
+    mail_sync.run()
+    assert sent == ([(ACCOUNT["host"], "old-pw")] if fails == "password" else [])
 
 
 def test_check_now_starts_one_check_at_a_time(client, monkeypatch):

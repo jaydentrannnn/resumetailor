@@ -91,6 +91,14 @@ def _account(host: str, port: int, username: str) -> mail_imap.MailAccount:
         ) from exc
 
 
+def _same_server(host: str, saved: mail_imap.MailAccount | None) -> None:
+    """The saved password goes only to the server it was typed for."""
+    if saved and host.strip().casefold() != saved.host.casefold():
+        raise HTTPException(
+            status_code=422, detail="Enter the password again to use another mail server."
+        )
+
+
 @router.get("/api/mail/account", response_model=AccountView)
 def get_account() -> AccountView:
     return view()
@@ -108,7 +116,9 @@ def put_account(body: AccountWrite) -> AccountView:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         if body.password:
-            mail_sync.set_password(body.password)
+            mail_sync.replace_password(account, body.password)
+        else:
+            _same_server(account.host, mail_sync.load().imap)
     except secret_store.SecretStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not _password_set():
@@ -151,6 +161,8 @@ def test_account(body: TestRequest) -> TestResult:
     username = body.username or (saved.username if saved else "")
     if not host or not username:
         raise HTTPException(status_code=422, detail="Enter the server and username first.")
+    if not body.password:
+        _same_server(host, saved)
     password = body.password or mail_sync.password()
     if not password:
         raise HTTPException(status_code=422, detail="Enter the password first.")
