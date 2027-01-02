@@ -245,44 +245,51 @@ def import_zip(
             size = sum(m.file_size for m in members)
             if size > MAX_IMPORT_BYTES:
                 raise TransferError("This export is larger than 2 GB and cannot be imported.")
-            storage.check(size)
-            planned: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
-            for member in members:
-                safe = _safe_member(member.filename)
-                if safe is None:
-                    raise TransferError(
-                        f"Refusing an unsafe path in the export: {member.filename!r}"
-                    )
-                planned.append((member, safe))
-
-            entry = _create_unique(label or f"{manifest.get('label') or 'Imported'} (imported)")
-            paths = config.workspace_paths(entry.id)
-            roots = {
-                "data": paths["DATA_DIR"],
-                "templates": paths["TEMPLATES_DIR"],
-                "output": paths["OUTPUT_DIR"],
-            }
-            try:
-                for member, safe in planned:
-                    target = roots[safe.parts[0]].joinpath(*safe.parts[1:])
-                    if safe.parts[0] == "data" and safe.parts[1:] == ("workspace.json",):
-                        continue  # the new profile keeps its own identity file
-                    if safe.parts[:2] == ("data", _QUEUE_FOLDER):
-                        continue  # an import never starts AI runs at the next launch
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with archive.open(member) as src_member, target.open("wb") as dest:
-                        shutil.copyfileobj(src_member, dest)
-                _check_database(roots)
-                stored_paths.rebase(entry.id)
-            except BaseException as exc:
-                workspace.delete(entry.id)
-                if isinstance(exc, sqlite3.Error):
-                    raise TransferError("The database in this export is damaged.") from exc
-                raise
-        return entry
+            label = label or f"{manifest.get('label') or 'Imported'} (imported)"
+            with storage.holding(size):
+                return _unpack(archive, members, label)
     finally:
         if should_close:
             file_obj.close()
+
+
+def _unpack(
+    archive: zipfile.ZipFile, members: list[zipfile.ZipInfo], label: str
+) -> workspace.WorkspaceEntry:
+    planned: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
+    for member in members:
+        safe = _safe_member(member.filename)
+        if safe is None:
+            raise TransferError(
+                f"Refusing an unsafe path in the export: {member.filename!r}"
+            )
+        planned.append((member, safe))
+
+    entry = _create_unique(label)
+    paths = config.workspace_paths(entry.id)
+    roots = {
+        "data": paths["DATA_DIR"],
+        "templates": paths["TEMPLATES_DIR"],
+        "output": paths["OUTPUT_DIR"],
+    }
+    try:
+        for member, safe in planned:
+            target = roots[safe.parts[0]].joinpath(*safe.parts[1:])
+            if safe.parts[0] == "data" and safe.parts[1:] == ("workspace.json",):
+                continue  # the new profile keeps its own identity file
+            if safe.parts[:2] == ("data", _QUEUE_FOLDER):
+                continue  # an import never starts AI runs at the next launch
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(member) as src_member, target.open("wb") as dest:
+                shutil.copyfileobj(src_member, dest)
+        _check_database(roots)
+        stored_paths.rebase(entry.id)
+    except BaseException as exc:
+        workspace.delete(entry.id)
+        if isinstance(exc, sqlite3.Error):
+            raise TransferError("The database in this export is damaged.") from exc
+        raise
+    return entry
 
 
 def _check_database(roots: dict[str, Path]) -> None:

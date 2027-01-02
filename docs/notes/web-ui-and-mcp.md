@@ -1296,3 +1296,20 @@ scripts as root, could therefore remove any file the process can reach. Two chan
   a profile switch does. Coming back after the server was away does not: that would drop what
   somebody is typing. So unsaved edits block the two buttons, and the status bar says when a page
   shows this computer's copy.
+
+### 2027-01-02: three findings of an outside review
+
+- **A connection is one secret, named by the file** (`link/settings.py`). The token and the
+  two Cloudflare keys were saved one by one before the address. A save that stopped halfway
+  left the new token beside the old address, and the next start sent it there. Now every save
+  makes a new secret and the file names it, so writing the file changes both at once. An old
+  copy of the file names a secret that is gone, and reads as not connected. When a change of
+  server fails and the old connection cannot be put back, the app is connected to neither:
+  staying with the new one would take its copy over this one without asking.
+- **Room is held while it is used** (`accounts/storage.py`). The count is kept for a minute, so
+  imports one after another each saw the same free room. `holding()` adds the bytes before
+  they are written and drops the kept count afterwards. A count that began before a change is
+  not kept either. An import holds its unpacked size only, since the zip is a temporary file.
+  Copying a profile had no check at all.
+- **Job search off** now also covers testing a source, reading a list's format or categories,
+  and looking up a board. Only "Find" and the nightly run asked before.

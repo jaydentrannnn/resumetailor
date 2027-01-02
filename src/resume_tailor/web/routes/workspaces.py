@@ -6,9 +6,8 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 
-from resume_tailor import (
-    workspace,
-)
+from resume_tailor import config, workspace
+from resume_tailor.accounts import storage
 from resume_tailor.apply.funnel import cover_on_demand, daily_progress
 from resume_tailor.apply.funnel import operations as apply_operations
 from resume_tailor.model_selection import migrated_models
@@ -65,7 +64,10 @@ def create_workspace(body: WorkspaceCreateRequest) -> WorkspaceListResponse:
             raise _busy_conflict("duplicating a profile")
         with template_ops.LOCK:
             try:
-                workspace.create(body.label, copy_from=body.copy_from)
+                source = workspace.resolve(body.copy_from)
+                copied = config.workspace_paths(source.id)["TEMPLATES_DIR"]
+                with storage.holding(storage.folder_bytes(copied)):
+                    workspace.create(body.label, copy_from=source.id)
             except workspace.WorkspaceError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
     else:

@@ -357,11 +357,17 @@ class _RequestSizeLimitMiddleware:
             if raw_length is None:
                 receive = self._counted(receive)
             if headers.get(b"content-type", b"").startswith(b"multipart/"):
-                try:
-                    await run_in_threadpool(storage.check, int(raw_length or 0))
-                except permissions.NotAllowed as exc:
-                    await _not_allowed(None, exc)(scope, receive, send)
-                    return
+                coming = self._MAX_BYTES if raw_length is None else int(raw_length)
+                # An export is unpacked from a temporary file: `import_zip` holds the room.
+                unpacked = str(scope.get("path", "")).rstrip("/") == "/api/data/import"
+                with storage.counted(0 if unpacked else coming):
+                    try:
+                        await run_in_threadpool(storage.check, coming if unpacked else 0)
+                    except permissions.NotAllowed as exc:
+                        await _not_allowed(None, exc)(scope, receive, send)
+                        return
+                    await self.app(scope, receive, send)
+                return
         await self.app(scope, receive, send)
 
     def _counted(self, receive: Any) -> Any:

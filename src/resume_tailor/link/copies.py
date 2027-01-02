@@ -270,7 +270,11 @@ def check_answer(row: Mapping[str, Any]) -> None:
 def write(content: Mapping[str, bytes], gone: Iterable[str] = ()) -> None:
     """Put checked files in place of the active profile's own. Callers hold
     `template_ops.LOCK` while nothing is being tailored."""
-    storage.check(sum(map(len, content.values())))
+    with storage.holding(sum(map(len, content.values()))):
+        _write(content, gone)
+
+
+def _write(content: Mapping[str, bytes], gone: Iterable[str]) -> None:
     paths = _paths()
     for name in gone:
         if _allowed(name) and name not in (ANSWERS, VOCABULARY, RESUME, SETTINGS):
@@ -325,9 +329,13 @@ def write_answers(
 
 def back_up() -> str:
     """Save the active profile's content as another profile and return its name."""
+    with storage.holding(sum(path.stat().st_size for path in _files().values())):
+        return _back_up()
+
+
+def _back_up() -> str:
     source_id = config.active_workspace_id() or "default"
     label = workspace.resolve(source_id).label[:30]
-    storage.check(sum(path.stat().st_size for path in _files().values()))
     entry = _new_profile(f"{label} (before connecting)", source_id)
     try:
         source, copy = config.workspace_paths(source_id), config.workspace_paths(entry.id)

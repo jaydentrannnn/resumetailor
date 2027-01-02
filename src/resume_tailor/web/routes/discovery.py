@@ -24,10 +24,11 @@ from typing import Literal
 from urllib.parse import urljoin, urlsplit
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from resume_tailor import workspace
+from resume_tailor.accounts import permissions
 from resume_tailor.apply.discovery import (
     boards,
     source_catalog,
@@ -152,7 +153,17 @@ class WatchlistsResponse(BaseModel):
     fields: dict[str, list[WatchlistBoard]]
 
 
-@router.get("/api/apply/sources/sections", response_model=SectionsResponse)
+def _may_search() -> None:
+    """These read job lists and boards, which the owner of a server can turn off."""
+    permissions.check("job_search")
+
+
+_SEARCHES = [Depends(_may_search)]
+
+
+@router.get(
+    "/api/apply/sources/sections", response_model=SectionsResponse, dependencies=_SEARCHES
+)
 def source_sections(url: str = Query(min_length=8, max_length=2000)) -> SectionsResponse:
     if not url.startswith(("https://", "http://")):
         raise HTTPException(status_code=400, detail="Enter the README's web address.")
@@ -164,7 +175,7 @@ def source_sections(url: str = Query(min_length=8, max_length=2000)) -> Sections
     return SectionsResponse(sections=list(dict.fromkeys(names)))
 
 
-@router.post("/api/apply/boards/resolve", response_model=BoardResolved)
+@router.post("/api/apply/boards/resolve", response_model=BoardResolved, dependencies=_SEARCHES)
 def resolve_board(body: BoardResolveRequest) -> BoardResolved:
     if body.url.strip():
         parsed = boards.parse_board_url(body.url)
@@ -273,7 +284,9 @@ def get_sources_status() -> SourcesStatus:
     return SourcesStatus.model_validate(status)
 
 
-@router.post("/api/apply/sources/inspect", response_model=SourceInspection)
+@router.post(
+    "/api/apply/sources/inspect", response_model=SourceInspection, dependencies=_SEARCHES
+)
 def inspect_source(body: SourceInspectRequest) -> SourceInspection:
     url = _require_public_url(body.url.strip(), what="README")
     try:
@@ -290,7 +303,9 @@ def inspect_source(body: SourceInspectRequest) -> SourceInspection:
     )
 
 
-@router.post("/api/apply/sources/test", response_model=SourceTestResult)
+@router.post(
+    "/api/apply/sources/test", response_model=SourceTestResult, dependencies=_SEARCHES
+)
 def test_source(body: SourceTestRequest) -> SourceTestResult:
     src = body.source
     if src.kind in sources.README_KINDS:

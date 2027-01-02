@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from resume_tailor import accounts, config
 from resume_tailor.accounts import archive, permissions, spending, storage, store
+from resume_tailor.apply.discovery import boards, sources
 from resume_tailor.apply.funnel import mail_imap, mail_sync
 from resume_tailor.content import data_transfer
 from resume_tailor.web import jobs, schemas
@@ -167,6 +168,121 @@ def test_an_import_that_unpacks_to_more_than_the_room_left_is_refused(bea):
     packed.seek(0)
     with accounts.acting_as(bea), pytest.raises(permissions.NotAllowed):
         data_transfer.import_zip(packed)
+
+
+def export(mb):
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as made:
+        made.writestr("manifest.json", json.dumps({"format": data_transfer.FORMAT}))
+        made.writestr("data/files/big.pdf", b"0" * (mb * storage.MB))
+    packed.seek(0)
+    return packed
+
+
+def test_imports_one_after_another_share_the_room(bea):
+    allow(bea, storage_mb=100)
+    with accounts.acting_as(bea):
+        storage.check()  # counted now, so the answer is kept for a minute
+        data_transfer.import_zip(export(60))
+        with pytest.raises(permissions.NotAllowed):
+            data_transfer.import_zip(export(60))
+        data_transfer.import_zip(export(30))
+    assert storage.used_mb(bea) == 90
+
+
+def test_imports_at_the_same_time_share_the_room(bea, monkeypatch):
+    allow(bea, storage_mb=100)
+    real, tried = data_transfer._create_unique, []
+
+    def before_writing(label):
+        if not tried:
+            tried.append(True)
+            with pytest.raises(permissions.NotAllowed):
+                data_transfer.import_zip(export(60))
+        return real(label)
+
+    monkeypatch.setattr(data_transfer, "_create_unique", before_writing)
+    with accounts.acting_as(bea):
+        data_transfer.import_zip(export(60))
+    assert tried and storage.used_mb(bea) == 60
+
+
+def test_room_is_held_while_it_is_written_and_then_given_back(bea):
+    allow(bea, storage_mb=100)
+    with accounts.acting_as(bea):
+        with pytest.raises(ZeroDivisionError), storage.holding(60 * storage.MB):
+            with pytest.raises(permissions.NotAllowed), storage.holding(60 * storage.MB):
+                pass
+            raise ZeroDivisionError
+        with storage.holding(60 * storage.MB):
+            pass
+
+
+def test_a_count_that_began_before_a_change_is_not_kept(bea, monkeypatch):
+    real = storage.folder_bytes
+
+    def counting(folder):
+        found = real(folder)
+        if not (config.person_root("OUTPUT_ROOT", bea) / "big").exists():
+            fill(bea, 5)
+            storage.forget(bea)
+        return found
+
+    monkeypatch.setattr(storage, "folder_bytes", counting)
+    storage.used(bea)
+    assert storage.used_mb(bea) == 5
+
+
+def test_an_upload_is_counted_again_at_once(bea, client):
+    allow(bea, storage_mb=100)
+    pdf = {"files": {"file": ("x.pdf", b"%PDF-1.4" + b"0" * (2 * storage.MB), "application/pdf")}}
+    with accounts.acting_as(bea):
+        storage.check()
+    before = storage.used_mb(bea)
+    assert client.post("/api/applicant-profile/transcript", **pdf).status_code == 200
+    assert storage.used_mb(bea) == before + 2 and not storage._coming[bea]
+
+
+def test_a_copy_of_a_profile_needs_room_too(bea, client):
+    allow(bea, storage_mb=100)
+    profile = client.post("/api/workspaces", json={"label": "One"}).json()["entries"][-1]["id"]
+    with accounts.acting_as(bea):
+        backups = config.workspace_paths(profile)["TEMPLATES_DIR"] / "backups"
+        backups.mkdir(parents=True)
+        with (backups / "old.docx").open("wb") as handle:
+            handle.truncate(60 * storage.MB)
+    storage.forget(bea)
+    refused = client.post("/api/workspaces", json={"label": "Two", "copy_from": profile})
+    assert refused.status_code == 403 and "storage" in refused.json()["detail"]
+    labels = [entry["label"] for entry in client.get("/api/workspaces").json()["entries"]]
+    assert "One" in labels and "Two" not in labels
+
+
+# ---- Job search ------------------------------------------------------------------------
+
+
+def test_nothing_reads_job_lists_or_boards_without_permission(bea, client, monkeypatch):
+    def reached(*_args, **_kwargs):
+        raise AssertionError("a job list was read")
+
+    for module, name in (
+        (sources, "fetch_readme"), (sources, "fetch_source_rows"), (boards, "list_board"),
+    ):
+        monkeypatch.setattr(module, name, reached)
+    allow(bea, job_search=False)
+    url = "https://example.com/list"
+    for response in (
+        client.post("/api/apply/sources/test", json={"source": {"id": "s", "url": url}}),
+        client.post("/api/apply/sources/inspect", json={"url": url}),
+        client.get("/api/apply/sources/sections", params={"url": url}),
+        client.post("/api/apply/boards/resolve", json={"ats": "greenhouse", "slug": "acme"}),
+        client.post("/api/applications/operations", json={
+            "action": "find", "model_provider": "gemini", "model_name": "gemini-4-hydrogen",
+        }),
+        client.post("/api/applications/daily-run"),
+    ):
+        assert response.status_code == 403, response.text
+        assert "Finding jobs is not turned on" in response.json()["detail"]
 
 
 def test_a_manifest_that_unpacks_to_gigabytes_is_not_read(bea):

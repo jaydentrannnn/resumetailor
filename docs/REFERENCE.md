@@ -216,6 +216,10 @@ container serve several people, each with an account (`accounts/`).
 - **Permissions** (`accounts/permissions.py`, set on the admin page): AI access, nightly run
   and its number of resumes, jobs at once, mail, job search, storage. New accounts get their
   own AI key and no mail. The server has one more: jobs at once for everyone.
+- **Storage** (`accounts/storage.py`) is counted at most once a minute. `holding(bytes)` keeps
+  room while an upload, an import or a copy of a profile is written, and the files are
+  counted again afterwards, so several at once share the same room.
+- **Job search off** also means no reading of job lists and boards on the Sources page.
 - **The queue** (`web/jobs.py`) starts the job of whoever has the fewest running, then of
   whoever waited longest since their last turn; a job somebody clicked goes before anyone's
   nightly one. A paused person's jobs wait.
