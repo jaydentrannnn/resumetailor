@@ -14,7 +14,9 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+from resume_tailor import config
 from resume_tailor.apply.discovery import fetch_jd as fetch_jd_mod
+from resume_tailor.apply.discovery import public_pages
 
 SUPPORTED = frozenset({"greenhouse", "lever", "smartrecruiters", "ashby"})
 
@@ -50,7 +52,9 @@ def _get_status_json(
     """GET ``url``: its status and parsed JSON body (None when the body is not JSON);
     ``(None, None)`` when the request itself failed."""
     try:
-        response = httpx.get(url, follow_redirects=True, timeout=timeout, headers=headers)
+        response: httpx.Response = public_pages.get(
+            url, follow_redirects=True, timeout=timeout, headers=headers
+        )
     except Exception:  # noqa: BLE001
         return None, None
     try:
@@ -91,7 +95,7 @@ def _greenhouse_by_token(job_id: str) -> ApiRead:
     """
     url = f"https://boards.greenhouse.io/embed/job_app?token={job_id}"
     try:
-        response = httpx.get(url, follow_redirects=True, timeout=15.0)
+        response = public_pages.get(url, follow_redirects=True, timeout=15.0)
     except Exception:  # noqa: BLE001
         return ApiRead()
     if response.status_code == 404:
@@ -147,13 +151,15 @@ def _smartrecruiters(company: str, job_id: str) -> str | None:
 def _ashby(company: str, job_id: str) -> str | None:
     """Fetch Ashby board once, then locate the job by id."""
     # Held here, not read back: another person's nightly run may clear the cache meanwhile.
-    board = _ASHBY_BOARD_CACHE.get(company)
+    board = None if config.is_server() else _ASHBY_BOARD_CACHE.get(company)
     if board is None:
         url = f"https://api.ashbyhq.com/posting-api/job-board/{company}"
         data = _get_json(url)
         if not isinstance(data, dict):
             return None
-        board = _ASHBY_BOARD_CACHE[company] = data
+        board = data
+        if not config.is_server():
+            _ASHBY_BOARD_CACHE[company] = data
     jobs = board.get("jobs") or []
     if not isinstance(jobs, list):
         return None

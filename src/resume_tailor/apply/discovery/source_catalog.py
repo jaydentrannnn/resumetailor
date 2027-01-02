@@ -32,6 +32,7 @@ from pydantic import (
 )
 
 from resume_tailor import config
+from resume_tailor.apply.discovery import public_pages
 from resume_tailor.web.schemas import (
     SOURCE_LEVELS,
     SOURCE_TRACKS,
@@ -181,10 +182,11 @@ def load_catalog(
     remote file (a 304 re-validates the cache); on any failure the cache; and finally
     the bundled copy. A cache from a different URL is ignored.
     """
-    getter = get or httpx.get
+    server = config.is_server()
+    getter = get or (public_pages.get if server else httpx.get)
     current = time.time() if now is None else now
     url = catalog_url()
-    record = _read_cache()
+    record = None if server else _read_cache()
     if record is not None and record.get("url") != url:
         record = None
     cached = _parse(record["body"]) if record is not None else None
@@ -212,7 +214,8 @@ def load_catalog(
         if remote is None:
             raise ValueError("remote catalog is invalid or too new")
         etag = response.headers.get("ETag") or response.headers.get("etag") or ""
-        _write_cache(url, etag, body, current)
+        if not server:
+            _write_cache(url, etag, body, current)
         return CatalogResponse(**remote.model_dump(), origin="remote")
     except Exception as exc:  # noqa: BLE001 - the bundled copy always works
         fallback = "cache" if cached else "bundled"

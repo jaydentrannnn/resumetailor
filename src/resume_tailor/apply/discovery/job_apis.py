@@ -15,7 +15,7 @@ from typing import Any, Literal
 import httpx
 
 from resume_tailor import config
-from resume_tailor.apply.discovery import freehire
+from resume_tailor.apply.discovery import freehire, public_pages
 from resume_tailor.apply.discovery.source_rows import SourceRow
 from resume_tailor.apply.discovery.source_watchlists import (
     _age_days,
@@ -399,7 +399,7 @@ def job_search_rows(
         MissingCredentialsError: provider API keys are not set.
         ValueError: unsupported provider.
     """
-    getter = get or httpx.get
+    getter = get or (public_pages.get if config.is_server() else httpx.get)
     current_time = now or datetime.now(UTC)
 
     provider = source.provider

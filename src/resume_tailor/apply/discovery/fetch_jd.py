@@ -22,16 +22,14 @@ import httpx
 
 from resume_tailor import config
 from resume_tailor.apply.ats import ats_fingerprint
+from resume_tailor.apply.discovery import public_pages
 from resume_tailor.apply.forms import form_guards
 from resume_tailor.pipeline import posting_guard
 
 #: Minimum extracted characters before we trust an HTTP response as a real JD.
 _MIN_JD_CHARS = 400
 
-_DESKTOP_UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-)
+_DESKTOP_UA = public_pages.DESKTOP_UA
 
 AtsName = Literal[
     "greenhouse",
@@ -251,7 +249,7 @@ def _fetch_icims_content(url: str) -> FetchResult | None:
     try:
         # No `_DESKTOP_UA`: iCIMS answers a Chrome User-Agent from a non-browser client with
         # `405 Not Allowed` (observed 2026-10), yet serves the client's own default one.
-        resp = httpx.get(
+        resp: httpx.Response = public_pages.get(
             content_url, follow_redirects=True, timeout=30.0, headers={"Accept": "text/html"}
         )
     except Exception:  # noqa: BLE001 - fall back to the generic path
@@ -372,7 +370,7 @@ def _fetch(url: str, *, allow_browser: bool, canonical_key: str | None) -> Fetch
     if icims is not None:
         return icims
     try:
-        resp = httpx.get(
+        resp: httpx.Response = public_pages.get(
             url,
             follow_redirects=True,
             timeout=30.0,

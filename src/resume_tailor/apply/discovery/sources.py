@@ -9,6 +9,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from . import (
+    public_pages,
     source_company_table,
     source_headings,
     source_pipe_table,
@@ -231,6 +232,10 @@ def fetch_readme(url: str) -> str:
 
     log = logging.getLogger(__name__)
     url = raw_readme_url(url)
+    if config.is_server():
+        response = public_pages.get(url, follow_redirects=True, timeout=30.0)
+        response.raise_for_status()
+        return response.text
     digest = hashlib.sha1(url.encode("utf-8")).hexdigest()
     cache_dir = config.APPLICATIONS_OUTPUT_DIR / "readme_cache"
     cache_path = cache_dir / f"{digest}.json"

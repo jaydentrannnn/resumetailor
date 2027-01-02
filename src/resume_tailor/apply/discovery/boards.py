@@ -31,6 +31,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
+from . import public_pages
+
 BoardAts = Literal["greenhouse", "lever", "ashby", "smartrecruiters", "workday", "freehire"]
 BOARD_ATS: tuple[BoardAts, ...] = (
     "greenhouse", "lever", "ashby", "smartrecruiters", "workday", "freehire",
@@ -355,12 +357,12 @@ def list_board(
     if not valid_slug(slug, ats):
         raise ValueError(f"not a board name: {slug!r}")
     if ats == "workday":
-        return _workday(slug, post or httpx.post)
+        return _workday(slug, post or public_pages.post)
     if ats == "freehire":
         from .freehire import employer_jobs
 
-        return employer_jobs(slug, get=get or httpx.get, pause=lambda: _sleep(1.0))
-    return _LISTERS[ats](slug, get or httpx.get)
+        return employer_jobs(slug, get=get or public_pages.get, pause=lambda: _sleep(1.0))
+    return _LISTERS[ats](slug, get or public_pages.get)
 
 
 # --- starter watchlists -----------------------------------------------------------
