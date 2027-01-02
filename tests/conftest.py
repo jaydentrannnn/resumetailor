@@ -53,17 +53,20 @@ import os
 import shutil
 import tempfile
 import threading
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-# Before any `resume_tailor` import: `config.OUTPUT_ROOT`/`CACHE_ROOT` are resolved at
-# import time. A job/operation worker thread that outlives its test runs after that
-# test's `monkeypatch` of `config.OUTPUT_DIR` is undone, and would otherwise write into
-# the checkout's real `output/`. Overridden, not setdefault: a developer's own
-# RESUME_TAILOR_OUTPUT_DIR must never receive test artifacts either.
-_TEST_OUTPUT_ROOT = tempfile.mkdtemp(prefix="rt-test-output-")
-atexit.register(shutil.rmtree, _TEST_OUTPUT_ROOT, ignore_errors=True)
-os.environ["RESUME_TAILOR_OUTPUT_DIR"] = _TEST_OUTPUT_ROOT
+# Before any `resume_tailor` import: `config`'s root folders are resolved at import time. A
+# worker thread that outlives its test runs after that test's `monkeypatch` of the paths is
+# undone, and would otherwise write into the checkout's real `output/` or `data/` (one
+# created a whole `default` profile there). Overridden, not setdefault: a developer's own
+# RESUME_TAILOR_*_DIR must never receive test artifacts either.
+_TEST_ROOT = Path(tempfile.mkdtemp(prefix="rt-test-"))
+atexit.register(shutil.rmtree, _TEST_ROOT, ignore_errors=True)
+for _name in ("data", "templates", "output"):
+    (_TEST_ROOT / _name).mkdir()
+    os.environ[f"RESUME_TAILOR_{_name.upper()}_DIR"] = str(_TEST_ROOT / _name)
 os.environ.pop("RESUME_TAILOR_CACHE_DIR", None)
 # The app log is on by default; the suite must never write one either.
 os.environ.setdefault("RESUME_TAILOR_LOG_DIR", "off")
@@ -88,10 +91,36 @@ from resume_tailor.infra import secret_store  # noqa: E402
 from resume_tailor.pipeline import tag_infer  # noqa: E402
 from resume_tailor.web import extension as web_extension  # noqa: E402
 from resume_tailor.web import skill_refresh  # noqa: E402
+from resume_tailor.web.app import app as web_app  # noqa: E402
 from tests.fixtures import _docx_bytes, _full_featured_resume  # noqa: E402
 
 #: The real one, for a test that needs whole profiles on a throwaway folder.
 REAL_BOOTSTRAP = workspace.bootstrap
+#: The process's context before any test.
+_FIRST_CONTEXT = config._DEFAULT
+
+_real_lifespan = web_app.router.lifespan_context
+
+
+@asynccontextmanager
+async def _lifespan_to_its_end(app):
+    """The app's own start and stop, then wait for the threads it only tells to stop: a late
+    one would load a person with the next test's paths, and on a desktop make that the
+    profile of every later test."""
+    async with _real_lifespan(app) as state:
+        yield state
+    for thread in threading.enumerate():
+        if thread.name in ("housekeeping", "apply-scheduler", "mail-sync"):
+            thread.join(timeout=30)
+
+
+web_app.router.lifespan_context = _lifespan_to_its_end
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup():
+    """Every test starts from that first context, whatever the one before it left behind."""
+    config._DEFAULT = _FIRST_CONTEXT
 
 
 @pytest.fixture(autouse=True)

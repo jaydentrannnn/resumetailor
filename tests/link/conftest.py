@@ -13,7 +13,7 @@ from resume_tailor.accounts import acting
 from resume_tailor.accounts import store as account_store
 from resume_tailor.link import client_side as laptop
 from resume_tailor.link import server_ai, settings
-from resume_tailor.web import forward
+from resume_tailor.web import forward, skill_refresh
 from tests.conftest import REAL_BOOTSTRAP
 from tests.link.two_sides import Both, fill
 
@@ -26,6 +26,7 @@ def both(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "_DEFAULT", replace(config._DEFAULT))
     monkeypatch.setenv("RESUME_TAILOR_SECRETS_BACKEND", "file")
     monkeypatch.setattr(workspace, "bootstrap", REAL_BOOTSTRAP)
+    monkeypatch.setattr(skill_refresh, "schedule", lambda resume: None)  # it asks a model
     real = httpx.Client
     monkeypatch.setattr(
         httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(test.crossing), **kw)

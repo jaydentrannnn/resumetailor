@@ -321,3 +321,20 @@ the macOS release build compiles it; Windows CI cannot catch a mistake there.
   3-minute limit while the same command took 11 to 28 seconds by hand.
 - So `subprocess` calls pass `stdin=subprocess.DEVNULL`; `tests/infra/test_child_processes.py`
   reads the source and names any call that does not. `office/` is exempt: it never runs on a desktop.
+
+### 2027-01-02: a late thread of one test changed every later one
+
+Two Windows tests failed once on GitHub and never here. The app tells its `housekeeping` thread
+to stop but does not wait for it. In a server-mode test that thread could load a person after the
+test had put the desktop's paths back, which made the real `default` profile active for the whole
+process and created it in the checkout's `data/`. Starting the later web tests from that state
+fails exactly those two.
+
+- `tests/conftest.py` moves `data/` and `templates/` to a throwaway folder before `config` is
+  imported, as it already did for `output/`, so nothing late can reach a developer's files.
+- A stopped test app waits for its three loops, and every test starts from the process's first
+  context.
+- `monkeypatch.undo()` in `tests/link/conftest.py` also removes the shared stubs, so the real
+  skill refresh asked a model there. Stub again whatever must not run.
+
+The app itself is unchanged: a server never changes its role while it runs.
