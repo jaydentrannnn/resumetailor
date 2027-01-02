@@ -86,11 +86,18 @@ def _pack(person: store.Person) -> int:
 
 
 def _delete_folders(person_id: str) -> None:
+    """Delete what can be deleted, then raise the error of what could not."""
+    failed = None
     with config.as_person(person_id):
         for folder in _folders(person_id):
             if folder.exists():
                 db.close_under(folder)
-                shutil.rmtree(folder)
+                try:
+                    shutil.rmtree(folder)
+                except OSError as exc:
+                    failed = exc
+    if failed is not None:
+        raise failed
 
 
 def remove(person: store.Person) -> Archive:
@@ -114,7 +121,10 @@ def finish() -> None:
     """Delete what is left of removed people's folders: the app stopped in the middle, or a
     task of theirs wrote one more file. Only ever those of a person who has an archive."""
     for kept in archives():
-        _delete_folders(kept.id)
+        try:
+            _delete_folders(kept.id)
+        except OSError:
+            _log.exception("some files of a removed person could not be deleted")
 
 
 def archives() -> list[Archive]:
@@ -131,6 +141,11 @@ def delete(archive_id: str) -> Archive:
         raise store.AccountError("There is no such archive.")
     with store.private_files():
         _file(kept.id).unlink(missing_ok=True)
+    try:  # the list entry is how `finish` knows whose folders to delete, so it goes last
+        _delete_folders(kept.id)
+    except OSError as exc:
+        raise store.AccountError("Some of their files could not be deleted. Try again in a "
+                                 "minute.") from exc
     with store._changing() as conn:
         conn.execute("DELETE FROM archives WHERE id=?", (kept.id,))
     return kept
@@ -141,5 +156,9 @@ def delete_old(today: str | None = None) -> None:
     today = today or datetime.now(UTC).date().isoformat()
     for kept in archives():
         if kept.delete_on <= today:
-            delete(kept.id)
-            _log.info("deleted an archive whose year was over")
+            try:
+                delete(kept.id)
+            except (OSError, store.AccountError):  # the others' year is over too
+                _log.exception("could not delete an archive whose year is over")
+            else:
+                _log.info("deleted an archive whose year was over")

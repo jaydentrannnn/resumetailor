@@ -112,3 +112,30 @@ def test_an_archive_goes_when_its_year_is_over_or_sooner(bea):
         assert not archive.archives() and not archive._file(kept.id).exists()
     with pytest.raises(store.AccountError):
         archive.delete(kept.id)
+
+
+def test_one_folder_that_stays_does_not_keep_the_others(bea, monkeypatch):
+    cal = store.add_person("Cal")
+    with accounts.acting_as(cal.id):
+        config.DATA_ROOT.mkdir(parents=True, exist_ok=True)
+    stuck, other = archive.remove(bea), archive.remove(cal)
+    for person in (bea, cal):  # a task of theirs wrote one more file
+        with config.as_person(person.id):
+            config.DATA_ROOT.mkdir(parents=True)
+    delete = archive.shutil.rmtree
+
+    def rmtree(folder):
+        if bea.id in str(folder):
+            raise PermissionError("in use")
+        delete(folder)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive.shutil, "rmtree", rmtree)
+        archive.finish()
+        assert _folders(bea) and not _folders(cal)
+        archive.delete_old(stuck.delete_on)
+        assert archive.archives() == [stuck]  # so its folder is not forgotten
+        with store.private_files():
+            assert not archive._file(stuck.id).exists() and not archive._file(other.id).exists()
+    archive.delete_old(stuck.delete_on)
+    assert not archive.archives() and not _folders(bea)
