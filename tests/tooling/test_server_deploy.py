@@ -30,8 +30,17 @@ def test_image_and_context():
 def test_server_compose():
     raw = (DEPLOY / "compose.yaml").read_text()
     config = yaml.safe_load(raw)
-    assert list(config["services"]) == ["app"]
+    assert set(config["services"]) == {"app", "office"}
     app = config["services"]["app"]
+    office = config["services"]["office"]
+    assert office["network_mode"] == "none" and office["read_only"]
+    assert office["cap_drop"] == ["ALL"] and office["user"] == "1000:1000"
+    assert "no-new-privileges:true" in office["security_opt"]
+    assert office["mem_limit"] == "1g" and office["tmpfs"]
+    assert office["volumes"] == ["office-socket:/run/office"]
+    assert "office-socket:/run/office:ro" in app["volumes"]
+    assert "env_file" not in office and office["healthcheck"]["test"][-1] == "health"
+    assert app["depends_on"]["office"] == {"condition": "service_healthy", "required": False}
     assert app["ports"] == ["127.0.0.1:18081:8080"]
     assert app["user"] == "1000:1000"
     assert app["read_only"] and app["cap_drop"] == ["ALL"]

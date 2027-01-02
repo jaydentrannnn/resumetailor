@@ -33,8 +33,8 @@ from pathlib import Path
 
 from .. import config
 from ..infra import telemetry, wait_clock
+from ..office import protocol
 from . import safe_docx
-
 
 #: Per-thread private Word instance kept alive between `keep_active` conversions.
 _WORD = threading.local()
@@ -210,9 +210,7 @@ def _run_soffice(
 def _convert_soffice(docx_path: Path, pdf_path: Path, *, keep_active: bool) -> None:
     """Convert with LibreOffice headless.
 
-    `keep_active` is accepted and ignored: LibreOffice is invoked as a one-shot process,
-    so there is no persistent instance to hold open. The parameter exists only so the two
-    backends share a signature.
+    The isolated service manages its own lifetime. Without it each call starts Writer.
 
     Details that are easy to get wrong:
 
@@ -228,6 +226,9 @@ def _convert_soffice(docx_path: Path, pdf_path: Path, *, keep_active: bool) -> N
     """
     outdir = pdf_path.parent
     outdir.mkdir(parents=True, exist_ok=True)
+    if address := os.environ.get("RESUME_TAILOR_OFFICE_SOCKET"):
+        protocol.convert(address, docx_path, pdf_path)
+        return
     produced = outdir / f"{docx_path.stem}.pdf"
     # A leftover from an earlier conversion would read as success below.
     produced.unlink(missing_ok=True)
@@ -320,13 +321,17 @@ def to_docx(src: Path, outdir: Path) -> Path:
     """Convert a .doc/.odt/.rtf file to .docx with LibreOffice (whatever the PDF
     backend is: Word's COM path only exports PDF). Raises RuntimeError on failure.
 
-    Not on a server: unlike a .docx (`safe_docx`), these cannot be checked for links to
-    other files before LibreOffice opens them."""
-    if config.is_server():
+    On a server these must be opened outside the app container."""
+    address = os.environ.get("RESUME_TAILOR_OFFICE_SOCKET")
+    if config.is_server() and not address:
         raise RuntimeError("Save this file as .docx in Word first, then upload it again.")
     outdir.mkdir(parents=True, exist_ok=True)
     produced = outdir / f"{src.stem}.docx"
     produced.unlink(missing_ok=True)
+    if address:
+        with _CONVERSION_LOCK:
+            protocol.convert(address, src, produced)
+        return produced
     with _SOFFICE_LOCK:
         completed = _run_soffice(src, outdir, _shared_profile(), target="docx")
         if not produced.exists():

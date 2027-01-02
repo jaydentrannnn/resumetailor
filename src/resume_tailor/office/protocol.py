@@ -1,0 +1,79 @@
+"""One request and reply per connection. Neither side accepts a path or an option."""
+
+import socket
+import struct
+from pathlib import Path
+from time import monotonic
+
+SOCKET = "/run/office/convert.sock"
+TIMEOUT = 45
+MAX_INPUT = 16 << 20
+MAX_OUTPUT = 32 << 20
+MAX_ERROR = 512
+PDF, DOC, ODT, RTF = range(4)
+SUFFIXES = {PDF: ".docx", DOC: ".doc", ODT: ".odt", RTF: ".rtf"}
+OK, ERROR = range(2)
+_HEADER = struct.Struct("!BI")
+
+
+def send(conn: socket.socket, code: int, data: bytes) -> None:
+    conn.sendall(_HEADER.pack(code, len(data)))
+    conn.sendall(data)
+
+
+def receive(conn: socket.socket, *, reply: bool, timeout: float) -> tuple[int, bytes]:
+    deadline = monotonic() + timeout
+
+    def read(count: int) -> bytes:
+        data = bytearray()
+        while len(data) < count:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            conn.settimeout(remaining)
+            block = conn.recv(count - len(data))
+            if not block:
+                raise ConnectionError("Office connection closed before the file arrived.")
+            data.extend(block)
+        return bytes(data)
+
+    code, length = _HEADER.unpack(read(_HEADER.size))
+    if reply:
+        limit = {OK: MAX_OUTPUT, ERROR: MAX_ERROR}.get(code)
+    else:
+        limit = MAX_INPUT if code in SUFFIXES else None
+    if limit is None or not 0 < length <= limit:
+        raise RuntimeError("Invalid office message or file too large.")
+    return code, read(length)
+
+
+def request(address: str, kind: int, data: bytes) -> bytes:
+    if not 0 < len(data) <= MAX_INPUT or kind not in SUFFIXES:
+        raise RuntimeError("Unsupported or empty office file, or larger than 16 MiB.")
+    if not hasattr(socket, "AF_UNIX"):
+        raise RuntimeError("LibreOffice service unavailable. Unix sockets are required.")
+    try:
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(5)
+            conn.connect(address)
+            send(conn, kind, data)
+            code, result = receive(conn, reply=True, timeout=2 * TIMEOUT + 10)
+    except OSError as exc:
+        raise RuntimeError(f"LibreOffice service unavailable ({exc}).") from exc
+    if code == ERROR:
+        raise RuntimeError(result.decode("utf-8", "replace"))
+    if not result.startswith(b"%PDF-" if kind == PDF else b"PK\x03\x04"):
+        raise RuntimeError("LibreOffice returned an invalid document.")
+    return result
+
+
+def convert(address: str, source: Path, target: Path) -> None:
+    kind = next((k for k, ext in SUFFIXES.items() if ext == source.suffix.lower()), None)
+    if kind is None:
+        raise RuntimeError("Unsupported office file type.")
+    try:
+        with source.open("rb") as stream:
+            result = request(address, kind, stream.read(MAX_INPUT + 1))
+        target.write_bytes(result)
+    except OSError as exc:
+        raise RuntimeError(f"Could not read or write the office document ({exc}).") from exc

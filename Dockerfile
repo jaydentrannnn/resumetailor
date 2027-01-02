@@ -22,7 +22,7 @@ FROM python:3.13-slim-bookworm
 
 # libreoffice-writer alone: it is the only component that opens .docx.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libreoffice-writer \
+        libreoffice-writer python3-uno \
         fonts-crosextra-carlito fonts-crosextra-caladea \
         fonts-liberation \
         fonts-dejavu-core \
@@ -57,7 +57,7 @@ COPY tailor.py ./
 # own resume). Create the mount points so a misconfigured compose fails clearly.
 RUN useradd --uid 1000 --no-create-home --no-log-init --shell /usr/sbin/nologin tailor \
     && chmod -R go-w /app \
-    && install -d -o tailor -g tailor data templates output output/cache output/jobs
+    && install -d -o tailor -g tailor data templates output output/cache output/jobs /run/office
 USER 1000:1000
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -2,6 +2,10 @@
 name: resumetailor-server
 services:
   app:
+    depends_on:
+      office:
+        condition: service_healthy
+        required: false
     image: resumetailor-server:current
     container_name: resumetailor-server
     pull_policy: never
@@ -45,6 +49,7 @@ services:
     environment:
       RESUME_TAILOR_ROLE: server
       RESUME_TAILOR_PDF_BACKEND: soffice
+      RESUME_TAILOR_OFFICE_SOCKET: /run/office/convert.sock
       RESUME_TAILOR_CACHE_DIR: /app/cache
       RESUME_TAILOR_SECRETS_BACKEND: file
       # The plain "ollama" model choice uses Ollama's website, with the key saved in the app.
@@ -52,11 +57,39 @@ services:
     volumes:
       # Nightly runs start at a time of day: the server's own, not UTC.
       - /etc/localtime:/etc/localtime:ro
+      - office-socket:/run/office:ro
       - /srv/resumetailor/app/data:/app/data
       - /srv/resumetailor/app/templates:/app/templates
       - /srv/resumetailor/app/output:/app/output
       - /srv/resumetailor/app/cache:/app/cache
     networks: [private]
+  office:
+    image: resumetailor-server:current
+    pull_policy: never
+    user: "1000:1000"
+    init: true
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
+    volumes:
+      - office-socket:/run/office
+    environment:
+      PYTHONPATH: /app/src
+    command: [/usr/bin/python3, -m, resume_tailor.office]
+    healthcheck:
+      test: ["CMD", "/usr/bin/python3", "-m", "resume_tailor.office", "health"]
+      interval: 30s
+      start_interval: 2s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+volumes:
+  office-socket:
 networks:
   private:
     driver: bridge
