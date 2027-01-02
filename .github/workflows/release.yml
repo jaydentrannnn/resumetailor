@@ -15,6 +15,9 @@ name: Release
 # has an ad hoc signature to avoid a "damaged" alert on Apple Silicon, but it is
 # not notarized and may require approval in Privacy & Security before opening.
 #
+# Everything here runs beside the signing key, so each action is pinned to one commit and
+# the build tools to one version: a changed tag elsewhere cannot reach a signed update.
+#
 # Windows only by default. macOS runners bill 10x the minutes on a private repository,
 # so the macOS build is opt-in: tick "Also build macOS" when running by hand, or set the
 # repository variable RELEASE_MACOS=true for tag builds.
@@ -46,16 +49,18 @@ jobs:
       RESUME_TAILOR_GOOGLE_CLIENT_ID: ${{ vars.RESUME_TAILOR_GOOGLE_CLIENT_ID }}
       RESUME_TAILOR_GOOGLE_CLIENT_SECRET: ${{ secrets.RESUME_TAILOR_GOOGLE_CLIENT_SECRET }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
 
       - name: Updater key configured
         # Without both halves the build fails late (tauri) or ships an app that can
@@ -74,7 +79,7 @@ jobs:
           fi
 
       - name: Python dependencies
-        run: uv pip install -r requirements.lock -e . pyinstaller
+        run: uv pip install -r requirements.lock -e . pyinstaller==6.22.3
       - name: Web UI
         working-directory: frontend
         run: npm ci && npm run build
@@ -108,13 +113,13 @@ jobs:
           cp LICENSE desktop/sidecar/dist/resumetailor-server/LICENSE.txt
       - name: Icons
         working-directory: desktop
-        run: npx --yes @tauri-apps/cli@2 icon app-icon.png
+        run: npx --yes @tauri-apps/cli@2.13.1 icon app-icon.png
       - name: Shell (Tauri)
         working-directory: desktop
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }}
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles ${{ matrix.bundles }}
 
       - name: Verify macOS app signature
         if: matrix.name == 'macos-arm64'
@@ -145,13 +150,13 @@ jobs:
           done
           ls -l dist-installers
           [ -n "$(ls dist-installers)" ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: installer-${{ matrix.name }}
           path: dist-installers/
       - name: Attach to the draft release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: true
           files: dist-installers/*
@@ -162,11 +167,11 @@ jobs:
     name: Browser extension zip
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
       - name: Extension tests
@@ -179,13 +184,13 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
           python extension/build_zip.py ${version:+--version "$version"} --out dist-extension
           ls -l dist-extension
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: resumetailor-extension
           path: dist-extension/*.zip
       - name: Attach to the draft release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: true
           files: dist-extension/*.zip
@@ -197,11 +202,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: installer-*
           path: dist-installers
@@ -218,7 +223,7 @@ jobs:
           --dir dist-installers --repo "$GITHUB_REPOSITORY"
           --notes-file notes.txt --out latest.json
       - name: Attach to the draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: true
           files: latest.json
