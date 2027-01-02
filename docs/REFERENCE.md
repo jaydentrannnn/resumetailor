@@ -219,6 +219,17 @@ container serve several people, each with an account (`accounts/`).
 - **The queue** (`web/jobs.py`) starts the job of whoever has the fewest running, then of
   whoever waited longest since their last turn; a job somebody clicked goes before anyone's
   nightly one. A paused person's jobs wait.
+- **The nightly run** (`funnel/scheduler.py`) works for one person at a time: an interrupted
+  run first, then whoever started longest ago. A turn ends after two hours, or within
+  seconds when the person is paused or removed; the reason is in their `last_error`. It reads
+  and screens the whole batch first (`max_new_per_day`, never over 100), ranks it with
+  `fit_rows.sort_value`, then newest, and tailors the best `nightly_limit`. The batch and the
+  chosen ones are in `<DATA_DIR>/nightly_plan.json`, so a second try continues them. The rest
+  stay `screened_in`.
+- **Public postings are downloaded once** (`discovery/public_pages.py`, in
+  `server/public_pages.db`): lists 3 hours, postings 6, the source catalog 12, errors 30
+  seconds; 128 MB in all, oldest out first, no page over 16 MB. Only exact addresses on its
+  list are shared, every redirect is checked too, and the file names nobody.
 - **The owner's AI key** (`accounts/ai_access.py`): only Gemini, only models with a price in
   `PRICES`, only to Google's fixed address. For each request `llm.py` first holds the most
   it can cost and settles it with the real usage afterwards (`accounts/spending.py`). Unknown

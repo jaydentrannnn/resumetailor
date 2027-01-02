@@ -2873,3 +2873,23 @@ conflicts found went from 32 to 59. A window that ended up to 2 months before th
 student's month is now a warning, not a fail (quarter-system June vs "by May").
 Ramp sent assessment invites for postings that say "December 2027 or later", so tier C is
 still "last", never hidden.
+
+## Nightly run and public postings for several people (2027-01-01)
+
+- **Batch bound on a server:** `max_new_per_day` (default 40, four candidates per usual
+  place), never more than 100, because every posting that passes the no-AI checks costs one
+  AI read. The rank is the one the list shows (`fit_rows.sort_value`), then the newest.
+- **Winners are frozen in `nightly_plan.json` before tailoring.** Tailoring changes a row's
+  coverage and so its fit; ranking again after a restart could pick others on top.
+- **The supervisor writes the outcome before it asks a run to stop.** Removing a person
+  deletes their folder as soon as their run has ended, so a later write would bring the
+  folder back. A worker that ignores the request loses the turn all the same.
+- **Lists are kept 3 hours, not 1.** Turns follow each other through the night. Six people,
+  the same 4 lists and 16 boards, 36 postings (generated): 336 requests before. After: 56
+  with turns up to 20 minutes apart, 76 at 60, 132 at 120 (a full two-hour turn for
+  everybody). The price: Find jobs on a server can miss what was posted in those 3 hours.
+- **A keyword search on freehire.me is shared** although a person typed the words: the
+  request has no key and the file keeps only a hash of it. Adzuna and USAJobs searches use
+  somebody's key and are never shared.
+- **Addresses are matched whole, query included.** A parameter the list does not know makes
+  the request private. It costs a few extra downloads and nobody has to guess what is personal.
