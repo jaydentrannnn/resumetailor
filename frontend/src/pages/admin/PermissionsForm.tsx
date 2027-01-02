@@ -141,7 +141,7 @@ function GrantFields({
           type="number"
           required
           aria-label="Monthly limit in dollars"
-          min={0}
+          min={0.01}
           max={1000}
           step={0.01}
           value={draft.monthly_usd}

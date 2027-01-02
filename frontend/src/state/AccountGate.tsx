@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { acceptNotice, fetchConfig, getAccount, signOut, type Account } from "../api";
 import { LogoMark } from "../components/LogoMark";
 import { Button } from "../components/ui";
@@ -24,18 +24,39 @@ const DESKTOP_ACCOUNT: Account = {
   storage_used_mb: null,
 };
 
+/** Signed out, paused, unknown email, or a refused Cloudflare check: the app cannot continue. */
+function gateMessage(err: unknown) {
+  if (!(err instanceof ApiError)) return "";
+  if (err.code === "access" && err.status === 503) return "";
+  if (
+    err.code === "auth" ||
+    err.code === "paused" ||
+    err.code === "no_account" ||
+    err.code === "access"
+  )
+    return err.message;
+  return "";
+}
+
 /** Load `/api/account` before any other data, and hold the join notice in front of the app. */
 export function AccountGate({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account>();
   const [error, setError] = useState("");
+  const [blocked, setBlocked] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const current = useRef<Account | undefined>(undefined);
   useEffect(() => {
     let live = true;
     const poll = startAdaptivePoll(async () => {
       if (document.visibilityState === "hidden") return false;
       try {
         const next = await getAccount();
-        if (live) setAccount(next);
+        if (live) {
+          current.current = next;
+          setAccount(next);
+          setBlocked("");
+          setError("");
+        }
         if (!next.server) poll.stop();
       } catch (err) {
         // A desktop whose account route is not deployed yet must still open.
@@ -43,7 +64,10 @@ export function AccountGate({ children }: { children: ReactNode }) {
           try {
             const config = await fetchConfig();
             if (!config.server) {
-              if (live) setAccount(DESKTOP_ACCOUNT);
+              if (live) {
+                current.current = DESKTOP_ACCOUNT;
+                setAccount(DESKTOP_ACCOUNT);
+              }
               poll.stop();
               return false;
             }
@@ -51,7 +75,17 @@ export function AccountGate({ children }: { children: ReactNode }) {
             /* fall through to the account error */
           }
         }
-        if (live) setError(describe(err).detail);
+        const gate = gateMessage(err);
+        if (gate) {
+          if (live) {
+            current.current = undefined;
+            setAccount(undefined);
+            setBlocked(gate);
+          }
+          return false;
+        }
+        // A 503 or a dropped connection may be an update: keep the open page.
+        if (live && !current.current) setError(describe(err).detail);
       }
       return false;
     });
@@ -65,6 +99,13 @@ export function AccountGate({ children }: { children: ReactNode }) {
     };
   }, [attempt]);
 
+  if (blocked)
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-sm">
+        <p role="alert">{blocked}</p>
+        <Button onClick={() => window.location.reload()}>Reload</Button>
+      </main>
+    );
   if (!account)
     return (
       <main className="flex min-h-screen items-center justify-center gap-3 px-6 text-sm text-ink-muted">
@@ -162,7 +203,7 @@ function JoinNotice({ accepted }: { accepted: (next: Account) => void }) {
         </p>
         <p>
           If you leave, the server deletes your keys right away and keeps your work for one year
-          before deleting it.
+          before deleting it. Backups made before then keep everything for about four more weeks.
         </p>
       </div>
       {error && (

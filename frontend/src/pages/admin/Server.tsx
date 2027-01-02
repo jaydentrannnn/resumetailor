@@ -62,7 +62,14 @@ export function Server() {
   const { confirm } = useConfirm();
   const { data: server, setData, error, retry } = useAdminData(getServerHealth, active, busy);
   const [uncertain, setUncertain] = useState<HostAction>();
-  if (!server) return <Pending error={error} retry={retry} />;
+  if (!server)
+    return (
+      <Pending
+        error={error}
+        retry={retry}
+        waiting="Checking the server. This can take a few seconds."
+      />
+    );
   const { host, jobs, settings } = server;
   const disabled = busy || !!error || hostBusy(host.task);
   async function ask(action: HostAction) {

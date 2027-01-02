@@ -152,11 +152,24 @@ const RULES: Rule[] = [
   },
 ];
 
+const SERVER_CODES = new Set(["auth", "paused", "no_account", "access", "notice"]);
+
 /** Plain-language title, explanation and next step for any thrown value or message. */
 export function describe(error: unknown): DescribedError {
   const raw =
     error instanceof Error ? error.message : typeof error === "string" ? error : String(error);
   const code = error instanceof ApiError ? error.code : undefined;
+  // A home server already wrote the sentence the person should read.
+  if (code && SERVER_CODES.has(code)) {
+    const rule = RULES.find((r) => r.code === code);
+    return {
+      code,
+      title: rule?.title ?? "Something went wrong",
+      detail: raw,
+      action: rule?.action,
+      raw,
+    };
+  }
   const is413 = error instanceof ApiError && error.status === 413;
   const rule =
     (code && RULES.find((r) => r.code === code)) ||

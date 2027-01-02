@@ -54,6 +54,7 @@ for (const width of [1280, 390]) {
       await capture(page, "person");
       await button("Make sign-in link").click();
       await expect(dialog.getByText("https://example.test/one-use")).toBeVisible();
+      await expect(dialog.getByText(/private address/)).toBeVisible();
       await capture(page, "sign-in");
       await confirm("Done");
       await expect(page.getByText("https://example.test/one-use")).toHaveCount(0);
@@ -63,8 +64,11 @@ for (const width of [1280, 390]) {
       await capture(page, "laptop");
       await confirm("Done");
       await button("Sign out browsers").click();
+      await expect(
+        dialog.getByText("They need to sign in again. The laptop app stays connected."),
+      ).toBeVisible();
       await confirm("Sign out browsers");
-      await expect(button("Sign out browsers")).toHaveCount(0);
+      await expect(button("Sign out browsers")).toBeVisible();
       await button("View work").click();
       await expect(page.getByText(/Each time you open/)).toBeVisible();
       await expect(
@@ -145,6 +149,7 @@ for (const width of [1280, 390]) {
       const mock = await homeServer(page, "notice");
       await page.goto("/settings");
       await expect(page.getByRole("heading", { name: "Before you join" })).toBeVisible();
+      await expect(page.getByText(/Backups made before then keep everything/)).toBeVisible();
       await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
       await capture(page, "notice");
       expect(mock.traffic).toEqual(["/api/account"]);

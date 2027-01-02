@@ -62,7 +62,7 @@ export function Person({ person: p, changed, removed }: Props & { removed: () =>
       <div hidden={!!work} className="space-y-9">
         <Tile
           eyebrow={
-            <Link className="rt-link" to="/admin">
+            <Link className="rt-link mb-2 inline-block" to="/admin">
               ← People
             </Link>
           }
@@ -156,8 +156,7 @@ function SignIns({ person: p, changed }: Props) {
     if (
       await confirm({
         title: "Sign out all browsers?",
-        message:
-          "A new sign-in link will be needed to get back in. The laptop app stays connected.",
+        message: "They need to sign in again. The laptop app stays connected.",
         confirmLabel: "Sign out browsers",
         tone: "danger",
       })
@@ -191,9 +190,9 @@ function SignIns({ person: p, changed }: Props) {
         <SettingRow
           label="Browsers"
           layout="action"
-          description={`${p.browsers} signed in · Last seen ${when(p.last_seen_at)}`}
+          description={`Last seen ${when(p.last_seen_at)}`}
         >
-          {!!p.browsers && (
+          {p.last_seen_at && (
             <Button disabled={busy} variant="plain" onClick={endBrowsers}>
               Sign out browsers
             </Button>
@@ -224,7 +223,15 @@ function SignIns({ person: p, changed }: Props) {
           <div className="mt-4 space-y-4 text-sm">
             <p>This is shown only once. Only give this to {p.name}.</p>
             <p className="select-all break-all bg-panel p-3 font-mono text-xs">{secret.value}</p>
-            {secret.expires && <p>Works once, until {when(secret.expires)}.</p>}
+            {secret.expires && (
+              <>
+                <p>Works once, until {when(secret.expires)}.</p>
+                <p>
+                  This link works only on the private address. Someone with an email signs in at the
+                  public address and needs no link.
+                </p>
+              </>
+            )}
             <div className="flex justify-end gap-2">
               <CopyButton text={secret.value} label={secret.expires ? "Copy link" : "Copy code"} />
               <Button onClick={() => setSecret(undefined)}>Done</Button>
