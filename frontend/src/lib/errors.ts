@@ -46,8 +46,11 @@ const RULES: Rule[] = [
     code: "auth",
     match: /Session expired or missing/i,
     title: "Your session expired",
-    detail: () =>
-      "Reopen ResumeTailor from its window, or open the sign-in link printed when it started.",
+    // A home server says itself how to sign in again.
+    detail: (raw) =>
+      /Session expired or missing/i.test(raw)
+        ? "Reopen ResumeTailor from its window, or open the sign-in link printed when it started."
+        : raw,
   },
   {
     code: "soffice_missing",
@@ -152,7 +155,7 @@ const RULES: Rule[] = [
   },
 ];
 
-const SERVER_CODES = new Set(["auth", "paused", "no_account", "access", "notice"]);
+const SERVER_CODES = new Set(["paused", "no_account", "access", "notice"]);
 
 /** Plain-language title, explanation and next step for any thrown value or message. */
 export function describe(error: unknown): DescribedError {
@@ -160,16 +163,8 @@ export function describe(error: unknown): DescribedError {
     error instanceof Error ? error.message : typeof error === "string" ? error : String(error);
   const code = error instanceof ApiError ? error.code : undefined;
   // A home server already wrote the sentence the person should read.
-  if (code && SERVER_CODES.has(code)) {
-    const rule = RULES.find((r) => r.code === code);
-    return {
-      code,
-      title: rule?.title ?? "Something went wrong",
-      detail: raw,
-      action: rule?.action,
-      raw,
-    };
-  }
+  if (code && SERVER_CODES.has(code))
+    return { code, title: "Something went wrong", detail: raw, raw };
   const is413 = error instanceof ApiError && error.status === 413;
   const rule =
     (code && RULES.find((r) => r.code === code)) ||

@@ -117,6 +117,17 @@ export function privacyFor(
   return providerInfo(id, config)?.privacy;
 }
 
+/** Keys for other services than an AI model: a person on the server owner's AI key adds their own. */
+export const OTHER_KEYS = [
+  "ADZUNA_APP_ID",
+  "ADZUNA_APP_KEY",
+  "USAJOBS_API_KEY",
+  "USAJOBS_EMAIL",
+  "BRAVE_SEARCH_API_KEY",
+  "TAVILY_API_KEY",
+  "GITHUB_TOKEN",
+];
+
 /** Readable names for the savable key slots. */
 export const KEY_LABELS: Record<string, string> = {
   ADZUNA_APP_ID: "Adzuna App ID (job search)",

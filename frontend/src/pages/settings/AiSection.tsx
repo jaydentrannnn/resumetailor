@@ -1,6 +1,8 @@
 import { FullOnly } from "../../components/FullOnly";
+import { OTHER_KEYS } from "../../lib/providers";
 import { useUiMode } from "../../lib/uiMode";
 import { useRunState } from "../../state/runState";
+import { ApiKeysCard } from "./ApiKeysCard";
 import { ModelKeysCard } from "./ModelKeysCard";
 import { ModelsCard } from "./ModelsCard";
 import { UsageCard } from "./UsageCard";
@@ -17,11 +19,29 @@ export function AiSection() {
     <div className="space-y-10">
       <AccountCard account={account} />
       {account.ai && account.ai.access !== "own" ? (
-        <GrantedModels ai={account.ai} />
+        <>
+          <GrantedModels ai={account.ai} />
+          <FullOnly>
+            <OtherKeys />
+          </FullOnly>
+        </>
       ) : (
         <OwnModels />
       )}
     </div>
+  );
+}
+
+function OtherKeys() {
+  const { secrets, storeBackend, reload } = useSecrets();
+  return (
+    <ApiKeysCard
+      secrets={secrets}
+      storeBackend={storeBackend}
+      reload={reload}
+      highlighted={[]}
+      only={OTHER_KEYS}
+    />
   );
 }
 

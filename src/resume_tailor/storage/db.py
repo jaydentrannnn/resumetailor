@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import weakref
 from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -142,6 +143,14 @@ _init_lock = threading.Lock()
 _initialised: set[Path] = set()
 
 
+class _Connection(sqlite3.Connection):
+    """A plain connection that a weak reference can point to."""
+
+
+#: Every thread's open connections and their files, for `close_under`.
+_open: weakref.WeakKeyDictionary[sqlite3.Connection, Path] = weakref.WeakKeyDictionary()
+
+
 def db_path(data_dir: Path) -> Path:
     return data_dir / DB_NAME
 
@@ -168,7 +177,8 @@ def connect(path: Path) -> sqlite3.Connection:
     if not path.exists():  # a new (or replaced) file always gets the schema
         with _init_lock:
             _initialised.discard(path)
-    conn = sqlite3.connect(path, timeout=5.0, isolation_level=None, check_same_thread=False)
+    conn = sqlite3.connect(path, timeout=5.0, isolation_level=None, check_same_thread=False,
+                           factory=_Connection)
     conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA foreign_keys=ON")
     with suppress(sqlite3.OperationalError):  # e.g. a filesystem without shared memory
@@ -177,6 +187,7 @@ def connect(path: Path) -> sqlite3.Connection:
         if path not in _initialised:
             _migrate(conn)
             _initialised.add(path)
+        _open[conn] = path
     conns[path] = conn
     while len(conns) > _MAX_OPEN_PER_THREAD:
         conns.popitem(last=False)[1].close()
@@ -280,6 +291,15 @@ def drop_deleted(conn: sqlite3.Connection) -> None:
     its space is used again."""
     conn.execute("VACUUM")
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def close_under(folder: Path) -> None:
+    """Close every thread's connections to the databases inside ``folder``, which is about to
+    be deleted: an idle thread would otherwise keep a deleted file's contents on the disk."""
+    with _init_lock:
+        inside = [conn for conn, path in _open.items() if path.is_relative_to(folder)]
+    for conn in inside:
+        conn.close()
 
 
 def close_all() -> None:

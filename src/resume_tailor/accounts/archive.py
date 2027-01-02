@@ -89,6 +89,7 @@ def _delete_folders(person_id: str) -> None:
     with config.as_person(person_id):
         for folder in _folders(person_id):
             if folder.exists():
+                db.close_under(folder)
                 shutil.rmtree(folder)
 
 
@@ -102,7 +103,10 @@ def remove(person: store.Person) -> Archive:
     store.delete_person(person.id, archive=kept)
     acting.forget(person.id)
     storage.forget(person.id)
-    _delete_folders(person.id)
+    try:
+        _delete_folders(person.id)
+    except OSError:  # a page that was still reading; `finish` deletes what is left
+        _log.warning("some files of a removed person are left for the next clean-up")
     return kept
 
 

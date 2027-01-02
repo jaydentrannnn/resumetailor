@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { acceptNotice, fetchConfig, getAccount, signOut, type Account } from "../api";
+import { acceptNotice, getAccount, signOut, type Account } from "../api";
 import { LogoMark } from "../components/LogoMark";
 import { Button } from "../components/ui";
 import { onAppEvent } from "../lib/appEvents";
@@ -7,22 +7,6 @@ import { startAdaptivePoll } from "../lib/adaptivePoll";
 import { ApiError, describe } from "../lib/errors";
 
 import { AccountContext } from "./accountState";
-
-/** Desktop stand-in when `/api/account` is absent: the rest of the app stays as it is today. */
-const DESKTOP_ACCOUNT: Account = {
-  server: false,
-  name: "",
-  role: "member",
-  admin_page: false,
-  notice_needed: false,
-  ai: null,
-  mail_allowed: true,
-  job_search_allowed: true,
-  nightly_allowed: true,
-  nightly_limit: null,
-  storage_mb: null,
-  storage_used_mb: null,
-};
 
 /** Signed out, paused, unknown email, or a refused Cloudflare check: the app cannot continue. */
 function gateMessage(err: unknown) {
@@ -34,7 +18,7 @@ function gateMessage(err: unknown) {
     err.code === "no_account" ||
     err.code === "access"
   )
-    return err.message;
+    return describe(err).detail;
   return "";
 }
 
@@ -59,22 +43,6 @@ export function AccountGate({ children }: { children: ReactNode }) {
         }
         if (!next.server) poll.stop();
       } catch (err) {
-        // A desktop whose account route is not deployed yet must still open.
-        if (err instanceof ApiError && err.status === 404) {
-          try {
-            const config = await fetchConfig();
-            if (!config.server) {
-              if (live) {
-                current.current = DESKTOP_ACCOUNT;
-                setAccount(DESKTOP_ACCOUNT);
-              }
-              poll.stop();
-              return false;
-            }
-          } catch {
-            /* fall through to the account error */
-          }
-        }
         const gate = gateMessage(err);
         if (gate) {
           if (live) {

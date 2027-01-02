@@ -1,5 +1,6 @@
 """Removing someone: a zip of their work stays a year, their secrets go at once."""
 
+import threading
 import zipfile
 
 import pytest
@@ -8,6 +9,7 @@ from resume_tailor import accounts, config, workspace
 from resume_tailor.accounts import archive, store
 from resume_tailor.apply.funnel import mail_inbox, mail_store, mail_sync
 from resume_tailor.infra import secret_store
+from resume_tailor.storage import db
 
 
 @pytest.fixture
@@ -54,6 +56,28 @@ def test_work_is_kept_and_secrets_are_not(bea, on_server):
         assert private not in content
     with accounts.acting_as(on_server.id):
         assert config.DATA_ROOT.is_dir()  # nobody else's
+
+
+def test_an_idle_thread_keeps_no_deleted_file_open(bea):
+    """Windows would refuse to delete it; Linux would keep its contents until a restart."""
+    opened, leave = threading.Event(), threading.Event()
+    held = []
+
+    def page():
+        with accounts.acting_as(bea.id):
+            held.append(db.connect(db.db_path(config.APPLICATIONS_PATH.parent)))
+        opened.set()
+        leave.wait(10)
+
+    reader = threading.Thread(target=page)
+    reader.start()
+    assert opened.wait(10)
+    archive.remove(bea)
+    with pytest.raises(db.sqlite3.ProgrammingError):
+        held[0].execute("SELECT 1")
+    leave.set()
+    reader.join()
+    assert not _folders(bea)
 
 
 def test_a_failed_archive_deletes_nothing(bea, monkeypatch):

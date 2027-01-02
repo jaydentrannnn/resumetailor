@@ -17,4 +17,9 @@ describe("home server refusals", () => {
     );
     expect(describeError(paused).detail).toBe(paused.message);
   });
+
+  it("still sends a desktop back to its window", () => {
+    const desktop = new ApiError("Session expired or missing. Reopen ResumeTailor.", 401, "auth");
+    expect(describeError(desktop).detail).toMatch(/from its window/);
+  });
 });

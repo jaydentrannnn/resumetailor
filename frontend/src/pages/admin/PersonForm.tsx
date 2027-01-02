@@ -6,7 +6,7 @@ import { useAction } from "./useAdmin";
 export function PersonStatus({ person: p }: { person: AdminPerson }) {
   return p.status === "paused" ? (
     <StatusChip tone="muted">Paused</StatusChip>
-  ) : !p.notice_accepted_at ? (
+  ) : p.role === "member" && !p.notice_accepted_at ? (
     <StatusChip tone="attention">Invited</StatusChip>
   ) : (
     <StatusChip tone="ready">Active</StatusChip>

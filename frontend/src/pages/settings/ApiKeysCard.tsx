@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SecretState } from "../../api";
 import { Card } from "../../components/ui";
+import { useAccount } from "../../state/accountState";
 import { KeyRow } from "./KeyRow";
 import type { ModelCheck } from "./useModelCheck";
 
@@ -29,15 +30,18 @@ export function ApiKeysCard({
   /** Rows listed first: the custom servers the chosen models use. */
   before?: ReactNode;
 }) {
+  const server = useAccount() !== null;
   return (
     <Card
       embedded={embedded}
       className={className}
       title="API keys"
       description={
-        storeBackend === "keyring"
-          ? "Saved in your system keychain, never in plain files. Keys set in a .env file take priority."
-          : "Saved encrypted in your data folder. Keys set in a .env file take priority."
+        server
+          ? "Saved encrypted on the server, for your account only."
+          : storeBackend === "keyring"
+            ? "Saved in your system keychain, never in plain files. Keys set in a .env file take priority."
+            : "Saved encrypted in your data folder. Keys set in a .env file take priority."
       }
     >
       <ul className="divide-y divide-line">
