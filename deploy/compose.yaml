@@ -1,4 +1,4 @@
-# Base app. The scripts always include compose.override.yaml for the host integration.
+# The home server, run by the scripts beside this file.
 name: resumetailor-server
 services:
   app:
@@ -25,8 +25,8 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    # A sign-in link carries its token in the address, so requests are not logged.
-    command: [uvicorn, "resume_tailor.web.app:app", --host, 0.0.0.0, --port, "8080", --no-access-log]
+    # Two ports in one process: private 8080 and, when set, the public tunnel port.
+    command: [python, -m, resume_tailor.web.serve]
     healthcheck:
       # The private listener must be healthy. The public one must refuse unsigned requests.
       test:
@@ -62,6 +62,16 @@ services:
       - /srv/resumetailor/app/templates:/app/templates
       - /srv/resumetailor/app/output:/app/output
       - /srv/resumetailor/app/cache:/app/cache
+      # The app never sees the Docker socket, the project or the backup.
+      - type: bind
+        source: /srv/resumetailor/inbox/requests
+        target: /app/requests
+        bind: {create_host_path: false}
+      - type: bind
+        source: /srv/resumetailor/reports
+        target: /app/host
+        read_only: true
+        bind: {create_host_path: false}
     networks: [private]
   office:
     image: resumetailor-server:current
@@ -88,6 +98,25 @@ services:
       timeout: 60s
       start_period: 30s
       retries: 3
+  cloudflared:
+    profiles: [public]
+    image: cloudflare/cloudflared:2026.12.0
+    command: [tunnel, --no-autoupdate, run]
+    env_file:
+      - path: /srv/resumetailor/app/tunnel
+        required: false
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    mem_limit: 256m
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"
+    networks: [private]
 volumes:
   office-socket:
 networks:

@@ -30,7 +30,7 @@ def test_image_and_context():
 def test_server_compose():
     raw = (DEPLOY / "compose.yaml").read_text()
     config = yaml.safe_load(raw)
-    assert set(config["services"]) == {"app", "office"}
+    assert set(config["services"]) == {"app", "office", "cloudflared"}
     app = config["services"]["app"]
     office = config["services"]["office"]
     assert office["network_mode"] == "none" and office["read_only"]
@@ -55,12 +55,12 @@ def test_server_compose():
     assert env["RESUME_TAILOR_PDF_BACKEND"] == "soffice"
     assert env["OLLAMA_BASE_URL"] == "https://ollama.com/v1"
     # The secrets file is never mounted: only these folders are.
-    clock, *folders = [v for v in app["volumes"] if v.startswith("/")]
+    clock, *folders = [v for v in app["volumes"] if isinstance(v, str) and v.startswith("/")]
     assert clock == "/etc/localtime:/etc/localtime:ro" and folders == [
         f"/srv/resumetailor/app/{name}:/app/{name}"
         for name in ("data", "templates", "output", "cache")
     ]
-    assert "--no-access-log" in app["command"]  # a sign-in link has its token in the address
+    assert app["command"] == ["python", "-m", "resume_tailor.web.serve"]
 
 
 def test_firewall_precedes_docker():

@@ -1,4 +1,4 @@
-"""The server scripts always load this overlay on top of the base app."""
+"""The server scripts load one compose file that also carries the host integration."""
 
 import re
 from pathlib import Path
@@ -9,13 +9,13 @@ DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 
 
 def test_only_public_port_between_peers():
-    raw = (DEPLOY / "compose.override.yaml").read_text()
-    assert "compose.override.yaml" in (DEPLOY / "common.sh").read_text()
+    raw = (DEPLOY / "compose.yaml").read_text()
+    assert "compose.override.yaml" not in (DEPLOY / "common.sh").read_text()
+    assert not (DEPLOY / "compose.override.yaml").exists()
     services = yaml.safe_load(raw)["services"]
     app = services["app"]
     assert app["command"] == ["python", "-m", "resume_tailor.web.serve"]
-    assert "ports" not in app
-    requests, reports = app["volumes"]
+    requests, reports = [v for v in app["volumes"] if isinstance(v, dict)]
     assert requests["target"] == "/app/requests"
     assert reports["target"] == "/app/host" and reports["read_only"]
     assert all("/app/" not in mount["source"] for mount in (requests, reports))

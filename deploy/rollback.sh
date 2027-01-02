@@ -6,13 +6,13 @@ go_back() {
     local automatic=$1
     different_previous || die "There is no earlier image to go back to."
     echo "If the new version changed the data, restore the backup from before the update first."
-    compose stop app
+    compose stop app office
     if ! docker run --rm -i --network none --read-only --user 1000:1000 \
         --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=1g \
         -v "$app/data:/check:ro" "$image:previous" python - < "$deploy/check_rollback.py" \
         >/dev/null 2>&1; then
         echo "Cannot verify the old version can read these files. Restore the pre-update backup." >&2
-        if [[ $automatic == no ]]; then compose start app; fi
+        if [[ $automatic == no ]]; then compose start app office; fi
         exit 20
     fi
 

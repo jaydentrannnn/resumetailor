@@ -44,9 +44,15 @@ public_name() {
 }
 
 compose() {
-    local args=(-f "$deploy/compose.yaml" -f "$deploy/compose.override.yaml")
+    local args=(-f "$deploy/compose.yaml")
     if [[ -f $app/tunnel ]]; then args+=(--profile public); fi
     docker compose "${args[@]}" "$@"
+}
+
+# Older images have no office package. The current compose file still names that service.
+image_has_office() {
+    docker run --rm --network none --entrypoint python "$image:current" \
+        -c "import resume_tailor.office" >/dev/null 2>&1
 }
 
 different_previous() {
@@ -67,7 +73,17 @@ start_app() {
         echo "Missing or damaged secrets. Restore the backup." >&2
         return 1
     fi
-    compose up -d --wait --wait-timeout 120
+    if image_has_office; then
+        compose up -d --wait --wait-timeout 120
+    else
+        # A rollback to a version without the office service must still start the app.
+        compose stop office >/dev/null 2>&1 || true
+        compose rm -f office >/dev/null 2>&1 || true
+        compose up -d --wait --wait-timeout 120 app
+        if [[ -f $app/tunnel ]]; then
+            compose up -d cloudflared
+        fi
+    fi
 }
 
 # Work only on a private copy. SQLite replays committed WAL frames when it opens
