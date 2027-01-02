@@ -144,6 +144,34 @@ def test_a_job_that_stops_the_app_twice_is_failed_not_started_again(dead_queue, 
     assert row.status == "tailor_failed" and "stopped twice" in row.error
 
 
+def test_normal_restarts_are_no_failed_attempts(dead_queue, monkeypatch):
+    job, _ = dead_queue.submit("posting", JobSettings())
+    hold = threading.Event()
+    try:
+        for _ in range(job_store.MAX_ATTEMPTS + 1):
+            queue, count = _restart(monkeypatch, lambda _job: hold.wait(20))
+            assert count == 1
+            _wait(lambda queue=queue: queue.get(job.job_id).attempts == 1)
+            queue.stop()
+            queue.stop()  # said twice, counted once
+            assert job_store.load_all()[0].attempts == 0
+    finally:
+        hold.set()
+
+
+def test_cancelling_a_restored_job_that_still_waits_settles_its_application(
+    dead_queue, monkeypatch
+):
+    job, _ = dead_queue.submit("posting", JobSettings(), RunMetadata(source_job_id="row-1"))
+    _row(job.job_id)
+    queue = JobQueue()
+    monkeypatch.setattr(queue, "_ensure_worker", lambda: None)  # something else runs first
+    assert queue.restore() == 1 and store.get("row-1").status == "tailoring"
+    assert queue.cancel(job.job_id).status == "cancelled"
+    assert store.get("row-1").status == "tailor_failed" and not _files()
+    assert queue.cancel(job.job_id) is None
+
+
 def test_a_run_that_had_ended_is_not_run_again(dead_queue, monkeypatch):
     """The app stopped between writing run.json and settling the job."""
     job, _ = dead_queue.submit("posting", JobSettings(), RunMetadata(source_job_id="row-1"))

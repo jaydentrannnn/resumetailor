@@ -169,8 +169,17 @@ class JobQueue:
 
     def stop(self) -> None:
         """The app is shutting down: start nothing more, and record no failure the
-        shutdown itself causes, so those jobs run again at the next start."""
+        shutdown itself causes, so those jobs run again at the next start. A normal stop
+        is no failed attempt (`job_store.MAX_ATTEMPTS`): only a run that ended the app is."""
+        if self._stopping.is_set():
+            return
         self._stopping.set()
+        with self._lock:
+            running = [job for job in self._jobs.values() if job.status == "running"]
+        for job in running:
+            job.attempts -= 1
+            with config.as_person(job.person):
+                job_store.save(job)
 
     def _give_up(self, job: job_types.Job) -> None:
         job.error = _GAVE_UP
@@ -292,13 +301,14 @@ class JobQueue:
                         stage="cancel", message="Cancelled before it started.", detail={}
                     )
                 )
-                job_store.remove(job)
                 self._idle.notify_all()
-                return job
-            if job.status == "running":
+            elif job.status == "running":
                 job.cancel_requested.set()
                 return job
-            return None
+            else:
+                return None
+        self._settle(job)  # not under the lock: a restored job's Apply row is written
+        return job
 
     def remove_from_history(self, job_id: str) -> str | None:
         """Delete a finished run's artifacts and drop it from memory.
