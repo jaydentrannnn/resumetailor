@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { workPdf, type Work } from "../../api";
 import { Button, Tile, Tabs } from "../../components/ui";
-import { when } from "../../lib/admin";
+import { plainLabel, when } from "../../lib/admin";
 import { ReadList } from "./ReadList";
 
 export function WorkView({ work, id, back }: { work: Work; id: string; back: () => void }) {
@@ -52,7 +52,7 @@ export function WorkView({ work, id, back }: { work: Work; id: string; back: () 
                   heading: "Created",
                   cell: (r) => <span className="font-mono text-xs">{when(r.created_at)}</span>,
                 },
-                { id: "status", heading: "Status", cell: (r) => r.status.replaceAll("_", " ") },
+                { id: "status", heading: "Status", cell: (r) => plainLabel(r.status) },
                 {
                   id: "files",
                   heading: "PDFs",
@@ -105,7 +105,7 @@ export function WorkView({ work, id, back }: { work: Work; id: string; back: () 
                     </>
                   ),
                 },
-                { id: "status", heading: "Status", cell: (a) => a.status.replaceAll("_", " ") },
+                { id: "status", heading: "Status", cell: (a) => plainLabel(a.status) },
                 {
                   id: "date",
                   heading: "Sent",

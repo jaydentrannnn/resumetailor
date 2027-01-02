@@ -84,7 +84,7 @@ export function Person({ person: p, changed, removed }: Props & { removed: () =>
           <p className="text-ink-2">
             {p.role === "admin" ? "Admin" : "Member"} · {p.email || "No email address"}
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="mt-4 space-y-2">
             <Button
               variant="plain"
               disabled={busy}
@@ -97,9 +97,9 @@ export function Person({ person: p, changed, removed }: Props & { removed: () =>
             >
               View work
             </Button>
-            <span className="text-xs text-ink-muted">
+            <p className="text-xs text-ink-muted">
               Opening resumes and applications is recorded in the log.
-            </span>
+            </p>
           </div>
         </Tile>
         <SignIns person={p} changed={changed} />

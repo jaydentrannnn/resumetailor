@@ -9,7 +9,7 @@ const tabs = [
   { id: "people", label: "People" },
   { id: "server", label: "Server" },
   { id: "keys", label: "My keys" },
-  { id: "archives", label: "Removed people" },
+  { id: "archives", label: "Removed" },
   { id: "log", label: "Log" },
 ];
 
@@ -19,12 +19,14 @@ export function AdminPage() {
   return (
     <Page width="wide">
       <CommandBar title="Admin" />
-      <Tabs
-        items={tabs}
-        label="Admin sections"
-        value={tab}
-        onChange={(id) => setParams({ tab: id })}
-      />
+      <div className="max-sm:[&_[role=tablist]]:justify-between max-sm:[&_[role=tablist]]:gap-0 max-sm:[&_[role=tab]]:px-1.5 max-sm:[&_[role=tab]]:text-[13px]">
+        <Tabs
+          items={tabs}
+          label="Admin sections"
+          value={tab}
+          onChange={(id) => setParams({ tab: id })}
+        />
+      </div>
       <TileLayout.Provider value="flat">
         <div role="tabpanel" className="min-w-0 space-y-9 pt-2 text-sm [overflow-wrap:anywhere]">
           {tab === "people" && <People />}

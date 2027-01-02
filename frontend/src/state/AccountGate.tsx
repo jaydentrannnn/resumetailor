@@ -1,13 +1,30 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { acceptNotice, getAccount, signOut, type Account } from "../api";
+import { acceptNotice, fetchConfig, getAccount, signOut, type Account } from "../api";
 import { LogoMark } from "../components/LogoMark";
 import { Button } from "../components/ui";
 import { onAppEvent } from "../lib/appEvents";
 import { startAdaptivePoll } from "../lib/adaptivePoll";
-import { describe } from "../lib/errors";
+import { ApiError, describe } from "../lib/errors";
 
 import { AccountContext } from "./accountState";
 
+/** Desktop stand-in when `/api/account` is absent: the rest of the app stays as it is today. */
+const DESKTOP_ACCOUNT: Account = {
+  server: false,
+  name: "",
+  role: "member",
+  admin_page: false,
+  notice_needed: false,
+  ai: null,
+  mail_allowed: true,
+  job_search_allowed: true,
+  nightly_allowed: true,
+  nightly_limit: null,
+  storage_mb: null,
+  storage_used_mb: null,
+};
+
+/** Load `/api/account` before any other data, and hold the join notice in front of the app. */
 export function AccountGate({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account>();
   const [error, setError] = useState("");
@@ -21,6 +38,19 @@ export function AccountGate({ children }: { children: ReactNode }) {
         if (live) setAccount(next);
         if (!next.server) poll.stop();
       } catch (err) {
+        // A desktop whose account route is not deployed yet must still open.
+        if (err instanceof ApiError && err.status === 404) {
+          try {
+            const config = await fetchConfig();
+            if (!config.server) {
+              if (live) setAccount(DESKTOP_ACCOUNT);
+              poll.stop();
+              return false;
+            }
+          } catch {
+            /* fall through to the account error */
+          }
+        }
         if (live) setError(describe(err).detail);
       }
       return false;
@@ -73,6 +103,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
   );
 }
 
+/** Sign out of this browser, following `sign_out_url` when the server sends one. */
 export function SignOutButton({ disabled = false }: { disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,6 +132,7 @@ export function SignOutButton({ disabled = false }: { disabled?: boolean }) {
   );
 }
 
+/** Full-page notice a new member must accept before setup or any other data loads. */
 function JoinNotice({ accepted }: { accepted: (next: Account) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

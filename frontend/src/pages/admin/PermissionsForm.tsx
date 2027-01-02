@@ -148,10 +148,7 @@ function GrantFields({
           onChange={(e) => patch({ monthly_usd: Number(e.target.value) })}
         />
       </SettingRow>
-      <SettingRow
-        label="Models"
-        description="Choose at least one. Prices are per million tokens. Estimates use the full monthly limit for each model."
-      >
+      <SettingRow label="Models" description="Choose at least one.">
         {!models.data ? (
           <Pending {...models} />
         ) : !models.data.length ? (

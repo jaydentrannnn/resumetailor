@@ -5,7 +5,7 @@ import { outcomeCopy, searchOutcome } from "../../lib/searchOutcome";
 import { useGuide } from "../../state/guideState";
 import { useRunState } from "../../state/runState";
 import { useSourcesStatus } from "./sourceHooks";
-import { useAccount } from "../../state/accountState";
+import { SEARCH_OFF, useAccount } from "../../state/accountState";
 
 /**
  * The In progress tab's empty state: pick job sources when every board is off, otherwise
@@ -43,7 +43,7 @@ export function ProgressEmpty({
     </Button>
   );
   if (useAccount()?.job_search_allowed === false)
-    return <EmptyState title="No applications in progress" />;
+    return <EmptyState title="No applications in progress">{SEARCH_OFF}</EmptyState>;
   if (!anySource)
     return (
       <EmptyState

@@ -26,11 +26,13 @@ export function AccountCard({ account }: { account: Account }) {
             <span className="font-mono">{monthlyUsage(ai.used_usd, ai.monthly_usd)}</span>
           </SettingRow>
         )}
-        <SettingRow label="Storage">
-          <span className="font-mono">
-            {account.storage_used_mb?.toLocaleString()} of {account.storage_mb?.toLocaleString()} MB
-          </span>
-        </SettingRow>
+        {account.storage_used_mb != null && account.storage_mb != null && (
+          <SettingRow label="Storage">
+            <span className="font-mono">
+              {account.storage_used_mb.toLocaleString()} of {account.storage_mb.toLocaleString()} MB
+            </span>
+          </SettingRow>
+        )}
       </div>
     </Tile>
   );

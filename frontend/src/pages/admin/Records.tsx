@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { deleteArchive, getAdminLog, getArchives, type Archive } from "../../api";
 import { Button, SettingRow, Tile } from "../../components/ui";
-import { when } from "../../lib/admin";
+import { day, plainLabel, when } from "../../lib/admin";
 import { useConfirm } from "../../state/confirmState";
 import { Pending, ReadList } from "./ReadList";
 import { useAction, useAdminData } from "./useAdmin";
@@ -34,7 +34,7 @@ export function Archives() {
               key={item.id}
               label={item.name}
               layout="action"
-              description={`Removed ${when(item.removed_at)} · ${item.size_mb.toLocaleString()} MB · Scheduled for deletion ${item.delete_on.slice(0, 10)}`}
+              description={`Removed ${when(item.removed_at)} · ${item.size_mb.toLocaleString()} MB · Scheduled for deletion ${day(item.delete_on)}`}
             >
               <Button variant="danger" disabled={busy} onClick={() => remove(item)}>
                 Delete now
@@ -53,9 +53,9 @@ export function Log() {
   const [end, setEnd] = useState(false);
   const entries = log.data;
   if (!entries) return <Pending {...log} />;
-  async function more() {
-    const older = await getAdminLog(entries!.at(-1)!.id);
-    log.setData([...entries!, ...older]);
+  async function more(before: number) {
+    const older = await getAdminLog(before);
+    log.setData((current) => current?.concat(older));
     setEnd(older.length < 200);
   }
   return (
@@ -71,13 +71,18 @@ export function Log() {
             cell: (row) => <span className="font-mono text-xs">{when(row.at)}</span>,
           },
           { id: "admin", heading: "Admin", cell: (row) => row.admin_name },
-          { id: "action", heading: "Action", cell: (row) => row.action.replaceAll("_", " ") },
+          { id: "action", heading: "Action", cell: (row) => plainLabel(row.action) },
           { id: "person", heading: "Person", cell: (row) => row.person_name || "—" },
           { id: "detail", heading: "Details", cell: (row) => row.detail || "—" },
         ]}
       />
       {!end && entries.length >= 200 && (
-        <Button className="mt-4" variant="plain" loading={busy} onClick={() => run(more)}>
+        <Button
+          className="mt-4"
+          variant="plain"
+          loading={busy}
+          onClick={() => run(() => more(entries[entries.length - 1].id))}
+        >
           Show older entries
         </Button>
       )}

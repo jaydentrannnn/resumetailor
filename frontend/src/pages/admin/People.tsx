@@ -42,7 +42,9 @@ export function People() {
       <Person
         key={person.id}
         person={person}
-        changed={(next) => list.setData(people.map((p) => (p.id === next.id ? next : p)))}
+        changed={(next) =>
+          list.setData((current) => current?.map((p) => (p.id === next.id ? next : p)))
+        }
         removed={() => {
           list.setData(people.filter((p) => p.id !== id));
           setParams({}, { replace: true });
