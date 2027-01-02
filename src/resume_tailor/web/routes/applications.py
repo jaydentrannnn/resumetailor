@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from resume_tailor import config, workspace
+from resume_tailor.accounts import permissions
 from resume_tailor.apply.answers import answer_facts, custom_answers
 from resume_tailor.apply.answers import profile as apply_profile
 from resume_tailor.apply.answers.answer import AnswerExtras, answer_question
@@ -668,7 +669,11 @@ def _operation_out(operation: apply_operations.ApplyOperation) -> ApplyOperation
 def start_apply_operation(body: ApplyOperationRequest) -> ApplyOperationResponse:
     """Start an explicit Find, Prepare, or Fill operation."""
     try:
+        if body.action == "find":
+            apply_scheduler.require_search()
         return _operation_out(apply_operations.start(body))
+    except permissions.NotAllowed as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -801,11 +806,14 @@ def run_daily_now() -> DailyStatusResponse:
         raise HTTPException(409, "Start the nightly search on your home server.")
 
     apply_settings = JobSettings.model_validate(workspace.load_settings()["defaults"]).apply
-    started = apply_scheduler.run_now(
-        schedule_time=apply_settings.schedule_time,
-        busy=web_app._apply_busy,
-        start=web_app._start_daily_run,
-    )
+    try:
+        started = apply_scheduler.run_now(
+            schedule_time=apply_settings.schedule_time,
+            busy=web_app._apply_busy,
+            start=web_app._start_daily_run,
+        )
+    except permissions.NotAllowed as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     if not started:
         raise HTTPException(
             status_code=409, detail="Another Apply task is running. Try again when it finishes."

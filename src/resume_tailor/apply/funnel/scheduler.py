@@ -30,7 +30,8 @@ from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from resume_tailor import config
+from resume_tailor import accounts, config
+from resume_tailor.accounts import permissions
 from resume_tailor.link import settings as link_settings
 
 TICK_SECONDS = 30.0
@@ -39,6 +40,10 @@ STATE_FILENAME = "apply_scheduler.json"
 Decision = Literal["run", "wait", "done", "invalid"]
 
 _STATE_LOCK = threading.Lock()
+_TURN = threading.Lock()
+wake = threading.Event()
+TURN_SECONDS = 2 * 60 * 60
+
 
 #: The nightly pass starts at most this often a day, the first try included.
 MAX_ATTEMPTS = 2
@@ -116,11 +121,55 @@ def _parse_date(value: Any) -> date | None:
         return None
 
 
+def require_search() -> permissions.Permissions | None:
+    access = permissions.current()
+    if access and not access.job_search:
+        raise permissions.NotAllowed("Job search is disabled for your account.")
+    return access
+
+
+def _allowed() -> bool:
+    access = permissions.current()
+    return access is None or (access.job_search and access.nightly)
+
+
+def turns() -> list[str]:
+    """Finish an interrupted turn, then serve whoever last started longest ago."""
+    waiting = []
+
+    def collect() -> None:
+        state = load_state()
+        waiting.append((not _cut_short(state, date.today()), state.get("last_started_at") or "",
+                        config.current_person()))
+
+    accounts.each_person(collect, "read nightly schedule")
+    return [item[2] for item in sorted(waiting, key=lambda item: item[:2])]
+
+
+def _launch(start: Callable[[], None], **fields: Any) -> bool:
+    """Reserve the server before recording a start, including a concurrent Run now."""
+    server = config.is_server()
+    if server and not _TURN.acquire(blocking=False):
+        return False
+    try:
+        _save_state(**fields)
+        start()
+    except Exception as exc:
+        if server:
+            try:
+                _save_state(last_error=str(exc), running_in=None)
+            finally:
+                _TURN.release()
+        raise
+    return True
+
+
 def status(*, enabled: bool, schedule_time: str, now: datetime | None = None) -> dict[str, Any]:
     """Scheduler facts for the Apply page: last run, next run, error."""
     now = now or datetime.now()
     state = load_state()
     last_run = _parse_date(state.get("last_run_date"))
+    enabled = enabled and _allowed()
     upcoming = next_due(now, schedule_time, last_run) if enabled else None
     return {
         "enabled": enabled,
@@ -145,6 +194,7 @@ def run_now(
     midday manual run never cancels tonight's. Returns False when another Apply
     workflow is busy (nothing is started).
     """
+    require_search()
     if busy():
         return False
     current = now()
@@ -158,14 +208,43 @@ def run_now(
             "last_run_date": current.date().isoformat(), "attempts": 1,
             "first_try_at": _utc_now(), "running_in": _PROCESS,
         }
-    _save_state(**fields)
-    start()
-    return True
+    return _launch(start, **fields)
 
 
 def finished() -> None:
     """The started run ended, well or badly: it is not tried again today."""
     _save_state(running_in=None, last_finished_at=datetime.now().isoformat(timespec="seconds"))
+
+
+def supervise(run: Callable[..., Any], stop: threading.Event) -> None:
+    """Only the supervisor settles a turn. A late worker cannot erase a timeout."""
+    cancel = threading.Event()
+    error = None
+
+    def work() -> None:
+        nonlocal error
+        try:
+            result = run(first_try_at=first_try_at(), should_cancel=cancel.is_set)
+            if result and result.errors:
+                error = result.errors[0]
+        except Exception as exc:  # noqa: BLE001 - this person's error, visible in daily-status
+            error = str(exc) or type(exc).__name__
+
+    try:
+        worker = threading.Thread(target=config.carry_person(work), daemon=True,
+                                  name="nightly-search")
+        worker.start()
+        worker.join(TURN_SECONDS)
+        if worker.is_alive():
+            cancel.set()
+            error = "Nightly search exceeded its two-hour limit and was asked to stop."
+        if not stop.is_set():
+            if error:
+                _save_state(last_error=error)
+            finished()
+    finally:
+        _TURN.release()
+        wake.set()
 
 
 def first_try_at() -> str | None:
@@ -200,7 +279,7 @@ def tick(
     ``busy`` reports whether another Apply workflow owns the browser (retried next
     tick, not skipped), ``start`` launches the run. Returns what happened, for tests.
     """
-    if not enabled or link_settings.linked():
+    if not enabled or not _allowed() or link_settings.linked():
         return "disabled"
     current = now()
     state = load_state()
@@ -217,13 +296,12 @@ def tick(
     if busy():
         return "busy"
     # Recorded before starting: a crash mid-run must not restart it on every boot.
-    _save_state(
-        last_run_date=current.date().isoformat(),
+    launched = _launch(
+        start, last_run_date=current.date().isoformat(),
         last_started_at=current.isoformat(timespec="seconds"),
         last_error=None,
         attempts=state["attempts"] + 1 if again else 1,
         first_try_at=state.get("first_try_at") if again else _utc_now(),
         running_in=_PROCESS,
     )
-    start()
-    return "run"
+    return "run" if launched else "busy"

@@ -58,6 +58,9 @@ def _apply_busy() -> bool:
 
 
 def _run_scheduled() -> None:
+    if config.is_server():
+        apply_scheduler.supervise(apply_daily.run_daily, _scheduler_stop)
+        return
     try:
         apply_daily.run_daily(first_try_at=apply_scheduler.first_try_at())
     finally:
@@ -105,7 +108,25 @@ def _every(stop: threading.Event, seconds: float, step: Callable[[], None], what
 
 def _apply_scheduler_loop(stop: threading.Event) -> None:
     """Tick at startup (catch-up), then every `apply_scheduler.TICK_SECONDS`."""
-    _every(stop, apply_scheduler.TICK_SECONDS, _apply_wake, "apply scheduler tick")
+    if not config.is_server():
+        _every(stop, apply_scheduler.TICK_SECONDS, _apply_wake, "apply scheduler tick")
+        return
+    while True:
+        apply_scheduler.wake.clear()
+        try:
+            for person in apply_scheduler.turns():
+                try:
+                    with accounts.acting_as(person):
+                        _apply_wake()
+                except Exception:  # noqa: BLE001
+                    _log.exception("apply scheduler tick failed")
+        except Exception:  # noqa: BLE001
+            _log.exception("could not read nightly schedules")
+        if stop.is_set():
+            return
+        apply_scheduler.wake.wait(apply_scheduler.TICK_SECONDS)
+        if stop.is_set():
+            return
 
 
 def _mail_sync_loop(stop: threading.Event) -> None:
@@ -244,6 +265,7 @@ async def lifespan(app: FastAPI):
     answer_harvest.stop()
     jobs.get_queue().stop()
     _scheduler_stop.set()
+    apply_scheduler.wake.set()
     scheduler.join(timeout=2.0)
     mail_checker.join(timeout=2.0)
 
