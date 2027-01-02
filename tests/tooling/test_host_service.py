@@ -150,6 +150,33 @@ esac
         self.assertEqual(calls, self.log.read_text())
         self.assertFalse(self.slot.exists())
 
+    def test_a_click_while_another_script_runs_is_answered(self):
+        import fcntl
+
+        self.run_script("backup.sh")
+        before = json.loads(self.report.read_text())
+        calls = self.log.read_text()
+        with (self.root / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.run_script("host.py")  # the timer, with nobody asking
+            self.assertEqual(json.loads(self.report.read_text()), before)
+            self.slot.write_bytes(b"rollback")
+            self.run_script("host.py")
+            after = json.loads(self.report.read_text())
+            self.assertEqual((after["task"]["action"], after["task"]["state"]),
+                             ("rollback", "failed"))
+            self.assertIn("Try again", after["task"]["message"])
+            self.assertEqual(after["last_backup_at"], before["last_backup_at"])
+            self.assertFalse(self.slot.exists())
+            # A task that is still running keeps its own report.
+            self.host.publish(task={"action": "update", "state": "running", "asked_at": "now"})
+            self.slot.write_bytes(b"backup")
+            self.run_script("host.py")
+            self.assertEqual(json.loads(self.report.read_text())["task"]["action"], "update")
+        ran = self.log.read_text().removeprefix(calls)
+        self.assertNotIn("docker tag", ran)
+        self.assertNotIn("restic", ran)
+
     def test_failed_pull_does_not_build(self):
         self.slot.write_bytes(b"update")
         self.run_script("host.py", GIT_FAIL="1")

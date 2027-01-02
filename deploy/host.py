@@ -21,6 +21,7 @@ MESSAGES = {
     "update": "Update complete.",
     "rollback": "The previous version is running again.",
 }
+BUSY = "Another server task was running, so this one did not start. Try again in five minutes."
 COOLDOWN = timedelta(minutes=5)
 
 
@@ -73,9 +74,9 @@ def previous():
     return result.returncode == 0 and len(set(result.stdout.splitlines())) == 2
 
 
-def publish(report):
+def publish(**changes):
     disk = shutil.disk_usage(ROOT)
-    report.update(
+    changes.update(
         reported_at=now().isoformat(),
         disk_total_gb=round(disk.total / 1e9, 2),
         disk_free_gb=round(disk.free / 1e9, 2),
@@ -83,22 +84,21 @@ def publish(report):
         if BACKUP.is_mount() else None,
         can_roll_back=previous(),
     )
-    tmp = REPORT.with_suffix(".tmp")
-    tmp.write_text(json.dumps(report), encoding="utf-8")
-    tmp.chmod(0o644)
-    tmp.replace(REPORT)
+    # A refused click is reported while another script holds the server lock.
+    with (ROOT / "report.lock").open("a") as turn:
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        tmp = REPORT.with_suffix(".tmp")
+        tmp.write_text(json.dumps(read() | changes), encoding="utf-8")
+        tmp.chmod(0o644)
+        tmp.replace(REPORT)
 
 
 def backup_result(success, damaged):
     # backup.sh holds the same lock, whether called by hand, on a timer or by update.
-    report = read()
     if success:
-        report["last_backup_at"] = now().isoformat()
-        report["backup_error"] = ""
-        report["damaged_accounts"] = damaged
+        publish(last_backup_at=now().isoformat(), backup_error="", damaged_accounts=damaged)
     else:
-        report["backup_error"] = "Backup failed. Check the backup disk and the backup log."
-    publish(report)
+        publish(backup_error="Backup failed. Check the backup disk and the backup log.")
 
 
 def run(action, lock):
@@ -134,7 +134,7 @@ def handle(lock):
     action = take()
     if task.get("state") == "running":
         task.update(state="failed", finished_at=now().isoformat(), message="Task interrupted.")
-        publish(report)
+        publish(task=task)
         return
     finished = task.get("finished_at")
     if action and finished and now() - datetime.fromisoformat(finished) < COOLDOWN:
@@ -142,18 +142,27 @@ def handle(lock):
     if not action:
         last = report.get("reported_at")
         if not last or now() - datetime.fromisoformat(last) >= timedelta(minutes=3):
-            publish(report)
+            publish()
         return
 
     task = {"action": action, "state": "running", "asked_at": now().isoformat()}
-    publish(dict(report, task=task))
+    publish(task=task)
     try:
         ok, message = run(action, lock)
     except OSError:
         ok, message = False, "Could not start the task. Check the server in Ubuntu."
     take()  # Drop a second click during the job, even after a long build.
     task.update(state="done" if ok else "failed", finished_at=now().isoformat(), message=message)
-    publish(dict(read(), task=task))
+    publish(task=task)
+
+
+def refuse():
+    # Not kept for later: an update or rollback could undo what the other script does.
+    action = take()
+    if action and (read().get("task") or {}).get("state") != "running":
+        at = now().isoformat()
+        publish(task={"action": action, "state": "failed", "asked_at": at, "finished_at": at,
+                      "message": BUSY})
 
 
 def main():
@@ -164,7 +173,7 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            take()
+            refuse()
             return
         handle(lock.fileno())
 
