@@ -17,10 +17,23 @@
 # README.md's "Remote access" section for the one-time Cloudflare dashboard setup.
 
 services:
+  # Ends before the app starts: on Linux its folders must belong to the user it runs as.
+  folders:
+    build: .
+    user: root
+    network_mode: none
+    command: [sh, scripts/own_folders.sh, "${APP_UID:-1000}", "${APP_GID:-1000}"]
+    volumes: &folders
+      - ./data:/app/data
+      - ./templates:/app/templates
+      - ./output:/app/output
+
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    build: .
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    depends_on:
+      folders:
+        condition: service_completed_successfully
     ports:
       # Loopback-only: LAN/internet reach this only through the cloudflared tunnel
       # below, never via a directly published port.
@@ -38,12 +51,7 @@ services:
       # A Chromium browser you start on the host with --remote-debugging-port=9222
       # (the container can't start it); Playwright connects over CDP.
       CHROME_CDP_URL: ${CHROME_CDP_URL:-http://host.docker.internal:9222}
-    # The app runs as uid 1000. On Linux, folders an older image made belong to root; once:
-    #   sudo chown -R 1000:1000 data templates output
-    volumes:
-      - ./data:/app/data
-      - ./templates:/app/templates
-      - ./output:/app/output
+    volumes: *folders
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
