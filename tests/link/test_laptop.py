@@ -127,8 +127,9 @@ class Home:
             return httpx.Response(
                 200,
                 json=models.LinkStatus(
-                    workspace_label="Home", waiting=int(bool(self.bundle)),
-                    content=copies.about(self.content), **self.status_extra,
+                    workspace_label="Home",
+                    content=copies.about(self.content) if request.url.params else None,
+                    **self.status_extra,
                 ).model_dump(),
             )
         if path == "copy":
@@ -783,3 +784,12 @@ def test_a_requested_posting_stays_open_while_the_server_still_shows_it_screened
     assert row.status == "jd_fetched" and row.link.requested_at
     laptop.disconnect()
     assert not store.get("job").link.requested_at
+
+
+def test_one_sync_asks_for_the_status_once_and_counts_what_is_left(linked):
+    linked.bundle = bundle()
+    linked.ready = ["bad", "remote"]
+    assert laptop.sync_once().waiting == 1
+    assert [path for path, _ in linked.requests].count("status") == 1
+    linked.requests.clear()
+    assert laptop.sync_once().waiting == 0

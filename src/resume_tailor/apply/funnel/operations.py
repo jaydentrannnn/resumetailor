@@ -175,6 +175,9 @@ class ApplyOperation(BaseModel):
     #: work was already picked up after (`resume_interrupted`).
     force_prepare: bool = False
     restarts: int = 0
+    #: Prepare: somebody asked for these very applications, so a resume the laptop already
+    #: has is made again too (`store.taken`).
+    replace_taken: bool = False
 
 
 #: `FillResult.handoff_reason` of a fill whose required answers waited on the model.
@@ -530,7 +533,9 @@ def resume_interrupted() -> list[ApplyOperation]:
     list_recent()  # marks them interrupted
     resumed: list[ApplyOperation] = []
     for operation in sorted(cut_short, key=lambda item: item.started_at):
-        left = [i for i in operation.held_ids if not _tailoring_again(i)]
+        left = [
+            i for i in operation.held_ids if not _tailoring_again(i, operation.replace_taken)
+        ]
         if not left or operation.restarts >= _MAX_RESTARTS:
             continue
         saved = JobSettings.model_validate(workspace.load_settings()["defaults"]).apply
@@ -544,16 +549,16 @@ def resume_interrupted() -> list[ApplyOperation]:
                     model_name=saved.model_name,
                     model_selection=saved.model_selection,
                 ),
-                restarts=operation.restarts + 1,
+                restarts=operation.restarts + 1, replace_taken=operation.replace_taken,
             ))
         except (RuntimeError, ValueError):  # e.g. every posting left was archived
             _log.warning("could not carry on Prepare %s", operation.operation_id, exc_info=True)
     return resumed
 
 
-def _tailoring_again(application_id: str) -> bool:
+def _tailoring_again(application_id: str, replace_taken: bool = False) -> bool:
     app = store.get(application_id)
-    if app and store.taken(app):
+    if app and store.taken(app) and not replace_taken:
         return True
     job = jobs.get_queue().get(app.job_id) if app is not None and app.job_id else None
     return job is not None and job.status in ("queued", "running")
@@ -633,7 +638,9 @@ def _effective_model(request: ApplyOperationRequest) -> str:
     return model_label(JobSettings.model_validate(workspace.load_settings()["defaults"]))
 
 
-def start(request: ApplyOperationRequest, *, restarts: int = 0) -> ApplyOperation:
+def start(
+    request: ApplyOperationRequest, *, restarts: int = 0, replace_taken: bool = False
+) -> ApplyOperation:
     """Start an operation. Holds `template_ops.LOCK` (as `activate_workspace` does) from
     its first workspace read until it is registered active, so a profile switch
     cannot land in between."""
@@ -645,12 +652,14 @@ def start(request: ApplyOperationRequest, *, restarts: int = 0) -> ApplyOperatio
             if request.action == "find":
                 raise RuntimeError("Find new jobs on your home server.")
             remote = request.action == "prepare"
-        operation = _start_locked(request, restarts, remote)
+        operation = _start_locked(request, restarts, remote, replace_taken)
     # Registration keeps the profile active without holding the template lock over HTTP.
     return _send_prepare(operation) if remote else operation
 
 
-def _start_locked(request: ApplyOperationRequest, restarts: int, remote: bool) -> ApplyOperation:
+def _start_locked(
+    request: ApplyOperationRequest, restarts: int, remote: bool, replace_taken: bool
+) -> ApplyOperation:
     if request.action != "find" and not request.application_ids:
         raise ValueError(f"{request.action} requires at least one selected application")
     settings_snapshot = None if remote else _captured_settings(request)
@@ -677,11 +686,13 @@ def _start_locked(request: ApplyOperationRequest, restarts: int, remote: bool) -
         if not selected:
             raise ValueError(f"No selected applications are prepared for Fill: {excluded}")
     if request.action == "prepare":
+        # One application picked by itself is meant; in a longer selection it may not be.
+        replace_taken = replace_taken or (not restarts and len(selected) == 1)
         for application_id in selected:
             app = store.get(application_id)
             if app is not None and app.archived_at:
                 excluded[application_id] = ["archived_application"]
-            elif app and store.taken(app) and (restarts or len(selected) > 1):
+            elif app and store.taken(app) and not replace_taken:
                 excluded[application_id] = ["on_laptop"]
         selected = [application_id for application_id in selected if application_id not in excluded]
         if not selected:
@@ -722,6 +733,7 @@ def _start_locked(request: ApplyOperationRequest, restarts: int, remote: bool) -
             held_ids=list(selected),
             force_prepare=request.force_prepare,
             restarts=restarts,
+            replace_taken=replace_taken,
         )
         _register(operation)
     if remote:
@@ -842,7 +854,7 @@ def _process_item(
     """Run one item. ``comebacks`` counts the times this fill already came back, and
     ``again`` is set while it is coming back now (`come_back`)."""
     app = store.get(application_id)
-    if app and store.taken(app) and (operation.restarts or len(request.application_ids) > 1):
+    if app and store.taken(app) and not operation.replace_taken:
         operation.excluded[application_id] = ["on_laptop"]
         return "done"
     started_at = _now()

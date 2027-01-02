@@ -32,8 +32,8 @@ router = APIRouter(prefix="/api/link", dependencies=[Depends(_server_only)])
 
 
 @router.get("/status", response_model=models.LinkStatus)
-def link_status() -> models.LinkStatus:
-    return server_side.status(_version())
+def link_status(content: bool = False) -> models.LinkStatus:
+    return server_side.status(_version(), content=content)
 
 
 @router.get("/ready", response_model=models.ReadyResponse)

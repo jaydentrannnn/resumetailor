@@ -49,6 +49,10 @@ def refusal(response: httpx.Response) -> Problem | None:
     return None
 
 
+def _unusable(path: str) -> Problem:
+    return Problem("not_a_server" if path.startswith("status") else "error")
+
+
 def application_path(server_id: str) -> str:
     if not server_id.strip() or server_id in {".", ".."} or len(server_id) > 300:
         raise Problem()
@@ -91,10 +95,10 @@ class Remote:
                     # A plain 500 is the server failing on this request; the others
                     # come from something in between (Cloudflare, a restart).
                     if response.status_code > 500 or (
-                        response.status_code == 500 and path == "status"
+                        response.status_code == 500 and path.startswith("status")
                     ):
                         raise Problem("unreachable")
-                    raise Problem("not_a_server" if path == "status" else "error")
+                    raise _unusable(path)
                 data = bytearray()
                 for chunk in response.iter_bytes(64 * 1024):
                     if self.stop and self.stop.is_set():
@@ -112,9 +116,9 @@ class Remote:
         try:
             value = model.model_validate_json(self.read(path, body))
         except ValidationError:
-            raise Problem("not_a_server" if path == "status" else "error") from None
+            raise _unusable(path) from None
         if not value.model_fields_set:
-            raise Problem("not_a_server" if path == "status" else "error")
+            raise _unusable(path)
         return value
 
     def accept_notice(self) -> None:
@@ -146,8 +150,9 @@ class Remote:
             return ""
         return self.safe_text(detail)[:300] if isinstance(detail, str) else ""
 
-    def status(self) -> models.LinkStatus:
-        status = self.request("status", models.LinkStatus)
+    def status(self, *, content: bool = False) -> models.LinkStatus:
+        path = "status?content=true" if content else "status"
+        status = self.request(path, models.LinkStatus)
         if "link_version" not in status.model_fields_set:
             raise Problem("not_a_server")
         if status.link_version != models.LINK_VERSION:

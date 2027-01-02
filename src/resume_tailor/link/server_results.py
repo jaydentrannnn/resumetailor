@@ -33,11 +33,6 @@ from . import models, server_side
 
 log = logging.getLogger(__name__)
 
-#: How much each closing status says; a working status is not here.
-_RANK: dict[str, int] = {
-    "skipped": 0, "submit_unconfirmed": 1, "submitted": 2,
-    "ghosted": 3, "interview": 3, "rejected": 3,
-}
 #: Events that mean the employer has the application (`mail_inbox` records its answers so;
 #: the status stays ``submitted``).
 _ANSWERS = frozenset({
@@ -92,7 +87,7 @@ def _follow(
     row: store_models.Application, link: store_models.LinkState,
     change: models.StatusUp, run_id: str,
 ) -> None:
-    here, there = _RANK.get(row.status), _RANK.get(change.status)
+    here, there = models.CLOSING_RANK.get(row.status), models.CLOSING_RANK.get(change.status)
     answered = any(event.type in _ANSWERS for event in outcomes.live_events(row))
     corrects = here is not None and row.status == link.followed and not answered
     if corrects and (

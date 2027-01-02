@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import threading
 import zipfile
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def prepared(monkeypatch):
     started: list[tuple[list[str], bool]] = []
     monkeypatch.setattr(
         operations, "start",
-        lambda request: started.append((request.application_ids, request.force_prepare)),
+        lambda request, **_: started.append((request.application_ids, request.force_prepare)),
     )
     return started
 
@@ -98,13 +99,52 @@ def test_an_ordinary_app_has_no_link_routes(client, monkeypatch):
     assert client.post("/api/link/check", json={"server_ids": []}).status_code == 404
 
 
-def test_status_names_the_profile_and_what_is_waiting(client):
-    _run("run1")
-    _row()
+def test_status_names_the_profile_and_reads_it_only_when_asked(client, monkeypatch):
+    full = models.LinkStatus.model_validate(client.get("/api/link/status?content=true").json())
+    assert full.content == models.Content()  # nothing in it yet, which is not "not asked"
+    monkeypatch.setattr(server_side.copies, "read_all", lambda: pytest.fail("read it all"))
+    monkeypatch.setattr(server_side, "ready", lambda: pytest.fail("looked at every run"))
     body = models.LinkStatus.model_validate(client.get("/api/link/status").json())
-    assert (body.link_version, body.workspace_id, body.workspace_label, body.waiting) == (
-        models.LINK_VERSION, "mine", "My profile", 1
+    assert (body.link_version, body.workspace_id, body.workspace_label, body.content) == (
+        models.LINK_VERSION, "mine", "My profile", None
     )
+
+
+def test_rows_the_server_never_had_cost_one_look_at_the_list(client, monkeypatch):
+    _row("a", status="submitted")
+    store.update("a", lambda app: store.add_source_ref(
+        app, store_models.SourceRef(source="laptop", source_job_id="ext-a")))
+    real, built = store.build_index, []
+    monkeypatch.setattr(store, "build_index", lambda *a: built.append(1) or real(*a))
+    asked = ["a", "ext-a", "greenhouse:acme:a", *(f"new-{n}" for n in range(50))]
+    rows = client.post("/api/link/check", json={"server_ids": asked}).json()["rows"]
+    assert [row["server_id"] for row in rows] == asked
+    assert [row["status"] for row in rows if row["known"]] == ["submitted"] * 3
+    assert len(built) == 1
+
+
+def test_a_batch_makes_again_what_the_laptop_has(client, monkeypatch):
+    """Through the real `operations.start`, which leaves such rows out of other batches."""
+    asked = []
+
+    def prepare(key, **_):
+        asked.append(key)
+        return store.get(key)
+
+    monkeypatch.setattr(operations.daily, "prepare_application", prepare)
+    monkeypatch.setattr(workspace, "load_settings", lambda *_a: {"defaults": {}})
+    for name, run in (("a", "run1"), ("b", "run2")):
+        _run(run)
+        _row(name, job_id=run)
+        server_side.take(name, run)
+    _post(client, *(
+        _posting(f"ext-{name}", row={"canonical_key": f"greenhouse:acme:{name}"},
+                 prepare=True, force=True) for name in "ab"
+    ))
+    for thread in threading.enumerate():
+        if thread.name.startswith("apply-prepare-"):
+            thread.join(10)
+    assert sorted(asked) == ["a", "b"]
 
 
 # --- Ready applications ------------------------------------------------------------------
@@ -435,7 +475,7 @@ def test_a_finished_resume_is_made_again_only_when_asked(client, prepared):
 
 
 def test_a_prepare_asked_while_the_server_is_busy_starts_later(client, monkeypatch):
-    def busy(request):
+    def busy(request, **_):
         raise RuntimeError("Another Apply workflow is already running")
 
     monkeypatch.setattr(operations, "start", busy)
@@ -447,7 +487,7 @@ def test_a_prepare_asked_while_the_server_is_busy_starts_later(client, monkeypat
 
     started = []
     monkeypatch.setattr(
-        operations, "start", lambda r: started.append((r.application_ids, r.force_prepare))
+        operations, "start", lambda r, **_: started.append((r.application_ids, r.force_prepare))
     )
     server_side.start_wanted()
     server_side.start_wanted()

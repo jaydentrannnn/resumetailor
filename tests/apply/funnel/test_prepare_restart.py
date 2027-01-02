@@ -10,7 +10,7 @@ from resume_tailor import config
 from resume_tailor.apply.funnel import daily, operations, store, store_models
 from resume_tailor.web import job_types
 from resume_tailor.web import jobs as jobs_mod
-from resume_tailor.web.schemas import JobSettings
+from resume_tailor.web.schemas import ApplyOperationRequest, JobSettings
 
 
 @pytest.fixture(autouse=True)
@@ -23,11 +23,15 @@ def env(tmp_path, monkeypatch):
     )
     queue = jobs_mod.JobQueue()
     monkeypatch.setattr(jobs_mod, "get_queue", lambda: queue)
+    _rows()
+    return queue
+
+
+def _rows() -> None:
     for name in ("a", "b", "c"):
         store.upsert(store_models.Application(
             source="test", source_job_id=name, company=name, role="Engineer", status="jd_fetched",
         ))
-    return queue
 
 
 @pytest.fixture
@@ -72,6 +76,39 @@ def test_prepare_carries_on_with_the_postings_it_had_left(prepared, force):
     assert sorted(prepared) == [("b", force), ("c", force)]
     assert operations.get("old").state == "interrupted"
     assert operations.get(resumed[0].operation_id).restarts == 1
+
+
+def _take(name: str) -> None:
+    _rows()  # this person's: `env` made its own before the server had one
+    store.patch(name, status="ready", job_id="run", link=store_models.LinkState(
+        run_id="run", taken_at="today"))
+
+
+def _ask(*names: str, **kwargs) -> operations.ApplyOperation:
+    return operations.start(ApplyOperationRequest(
+        action="prepare", application_ids=list(names), force_prepare=True,
+        model_provider="ollama", model_name="test",
+    ), **kwargs)
+
+
+def test_only_a_resume_asked_for_by_itself_is_made_again_for_the_laptop(on_server, prepared):
+    _take("a")
+    picked = _ask("a", "b")
+    _finish([picked])
+    assert picked.excluded == {"a": ["on_laptop"]} and prepared == [("b", True)]
+    asked = [_ask("a")]
+    _finish(asked)
+    asked.append(_ask("a", "b", replace_taken=True))  # the laptop's own request
+    _finish(asked)
+    assert sorted(prepared) == [("a", True), ("a", True), ("b", True), ("b", True)]
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_a_restart_keeps_the_laptops_request(on_server, prepared, asked):
+    _take("b")
+    _left_behind(replace_taken=asked)
+    _finish(operations.resume_interrupted())
+    assert sorted(prepared) == [("b", False), ("c", False)][0 if asked else 1:]
 
 
 def test_a_finished_posting_is_let_go_at_once(prepared):

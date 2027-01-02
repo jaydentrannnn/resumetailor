@@ -40,6 +40,12 @@ MAX_ROWS = 200
 MAX_COPY_BYTES = 64 * 1024**2
 MAX_COPY_FILES = 2000
 
+#: How much each closing status says; a working status is not here.
+CLOSING_RANK: dict[str, int] = {
+    "skipped": 0, "submit_unconfirmed": 1, "submitted": 2,
+    "ghosted": 3, "interview": 3, "rejected": 3,
+}
+
 #: The two models a person saves: everyday work and form answers.
 Role = Literal["light", "heavy"]
 
@@ -110,9 +116,8 @@ class LinkStatus(BaseModel):
     app_version: str = ""
     workspace_id: str = ""
     workspace_label: str = ""
-    #: Ready applications the laptop has not taken yet.
-    waiting: int = 0
-    content: Content = Field(default_factory=Content)
+    #: Only when asked (``?content=true``): reading it all takes time. None = not asked.
+    content: Content | None = None
     #: The models this account may use; a role is missing when it has no AI.
     ai: dict[Role, AiRoute] = Field(default_factory=dict)
 

@@ -106,7 +106,7 @@ def connect(
             if accept_notice:
                 remote.accept_notice()
             try:
-                status = remote.status()
+                status = remote.status(content=True)
             except Problem as problem:
                 if problem.kind != "notice":
                     raise
@@ -138,12 +138,15 @@ def connect(
         return state()
 
 
+def _waiting(count: int) -> None:
+    _state.waiting = count
+
+
 def _heard(status: models.LinkStatus) -> None:
     _state.server_profile = status.workspace_label
     from resume_tailor.web.routes.diagnostics import _version
 
     _state.other_version = "" if status.app_version == _version() else status.app_version
-    _state.waiting = status.waiting
     _state.ai_model = status.ai["heavy"].model if "heavy" in status.ai else ""
     server_ai.offered(status.ai)
 
@@ -197,9 +200,8 @@ def sync_once() -> State:
                 exchange.results(remote)
                 exchange.postings(remote)
                 exchange.check(remote)
-                exchange.receive(remote)
+                exchange.receive(remote, _waiting)
                 laptop_copy.refresh(remote)
-                _state.waiting = remote.status().waiting if status.waiting else 0
         except Problem as exc:
             _remember(exc)
         else:

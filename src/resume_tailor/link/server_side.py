@@ -50,14 +50,13 @@ class CannotSend(RuntimeError):
     """This application has no finished run to send (message is for the laptop's log)."""
 
 
-def status(app_version: str) -> models.LinkStatus:
+def status(app_version: str, *, content: bool = False) -> models.LinkStatus:
     workspace_id = config.active_workspace_id()
     return models.LinkStatus(
         app_version=app_version,
         workspace_id=workspace_id,
         workspace_label=workspace.resolve(workspace_id).label,
-        waiting=len(ready().applications),
-        content=copies.about(copies.read_all()),
+        content=copies.about(copies.read_all()) if content else None,
         ai=_ai(),
     )
 
@@ -223,10 +222,16 @@ def server_row(app: store_models.Application) -> models.ServerRow:
 
 def check(server_ids: list[str]) -> models.RowsResponse:
     answer = models.RowsResponse()
-    # One pass over the rows: the laptop asks about all its open rows every minute.
-    by_id = {app.source_job_id: app for app in store.rows_view().values()}
+    # One pass over the rows: the laptop asks about all its open rows every minute, and
+    # when it connects about many this server never had.
+    rows = store.rows_view()
+    index = store.build_index(rows)
+    known = {ref[1]: index.by_canonical[key] for ref, key in reversed(index.by_source_ref.items())}
+    known.update(index.by_canonical)
+    known.update(rows)
+    known.update({app.source_job_id: app for app in rows.values()})
     for server_id in server_ids:
-        app = by_id.get(server_id) or store.get(server_id)
+        app = known.get(server_id)
         row = server_row(app) if app else models.ServerRow(server_id=server_id, known=False)
         row.server_id = server_id  # the id it asked for, whatever alias it is
         answer.rows.append(row)
@@ -359,7 +364,7 @@ def _start_prepare(server_ids: list[str], *, force: bool) -> bool:
             model_provider=saved.model_provider,
             model_name=saved.model_name,
             model_selection=saved.model_selection,
-        ))
+        ), replace_taken=True)
     except RuntimeError as exc:
         log.info("the laptop's Prepare waits: %s", exc)
         return False

@@ -93,7 +93,7 @@ def test_a_failed_forced_prepare_is_not_started_again_and_again(client, prepare,
         with pytest.raises(RuntimeError):
             prepare(work)
 
-    def start(request):  # as `operations.start`: the work begins on another thread
+    def start(request, **_):  # as `operations.start`: the work begins on another thread
         started.append(request.application_ids)
         threads.append(threading.Thread(target=config.carry_person(prepare_quietly)))
         threads[-1].start()

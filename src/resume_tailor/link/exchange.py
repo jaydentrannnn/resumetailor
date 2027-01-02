@@ -30,16 +30,6 @@ _NO_DESCRIPTION = "Open the job with the browser extension first, so its descrip
 _FINISHED = "It is already finished."
 _IN_REVIEW = "Finish or skip the form that is waiting for your review first."
 
-#: How much a closing status says, as on the server (`server_results._RANK`).
-_RANK = {
-    "skipped": 0,
-    "submit_unconfirmed": 1,
-    "submitted": 2,
-    "ghosted": 3,
-    "interview": 3,
-    "rejected": 3,
-}
-
 
 def missed_message(count: int) -> str:
     if not count:
@@ -134,10 +124,10 @@ def _says_more(row: Application, status: str) -> bool:
     """Whether the server's status closes this row here."""
     if row.status in {"filling", status} or pending(row):
         return False
-    if _RANK.get(status, 0) >= _RANK["submitted"]:  # a fact, e.g. from a confirmation email
-        # Nothing is pending, so the server has weighed this row's own answer already:
-        # of two employer's answers its one is the later.
-        return _RANK[status] >= _RANK.get(row.status, -1)
+    if models.CLOSING_RANK.get(status, 0) >= models.CLOSING_RANK["submitted"]:
+        # A fact, e.g. from a confirmation email. Nothing is pending, so the server has
+        # weighed this row's own answer already: of two employer's answers its one is the later.
+        return models.CLOSING_RANK[status] >= models.CLOSING_RANK.get(row.status, -1)
     # A screened-out posting stays so on the server until the Prepare asked for starts.
     return (
         status == "skipped" or (status == "screened_out" and not row.link.requested_at)
@@ -216,7 +206,7 @@ def _unasked(row: Application) -> bool:
 
 
 def _was_sent(row: Application) -> bool:
-    return _RANK.get(row.status, 0) >= _RANK["submit_unconfirmed"]
+    return models.CLOSING_RANK.get(row.status, 0) >= models.CLOSING_RANK["submit_unconfirmed"]
 
 
 def _posting(row: Application, prepare: bool, force: bool) -> models.PostingUp:
@@ -315,10 +305,13 @@ def check(remote: Remote) -> None:
                 _miss(remote, _key(old))
 
 
-def receive(remote: Remote) -> None:
+def receive(remote: Remote, waiting: Callable[[int], None]) -> None:
+    """Take what is ready. ``waiting`` hears how many are still on the server."""
     seen = set()
     while True:
         page = remote.request("ready", models.ReadyResponse)
+        left = len(page.applications)
+        waiting(left)
         advanced = False
         for ready in page.applications[: models.MAX_ROWS]:
             key = (ready.server_id, ready.run_id)
@@ -326,13 +319,16 @@ def receive(remote: Remote) -> None:
                 continue
             seen.add(key)
             try:
-                advanced |= bundles.take(remote, ready)
+                if bundles.take(remote, ready):
+                    advanced = True
+                    left -= 1
             except Exception as exc:  # noqa: BLE001 - a broken bundle can fail in many ways
                 if isinstance(exc, Problem) and exc.ends_pass:
                     raise
                 row = bundles.match(ready, ready.canonical_key)
                 _miss(remote, _key(row) if row else ready.server_id)
         if not page.more or not advanced:
+            waiting(left)
             return
 
 
