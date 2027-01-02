@@ -139,7 +139,10 @@ def _mail_sync_loop(stop: threading.Event) -> None:
 def _clean_up_loop(stop: threading.Event) -> None:
     """Clean everyone's folders at startup; on a server, which stays on, every day."""
     while True:
-        accounts.each_person(housekeeping.run, "clean-up")
+        try:
+            accounts.each_person(housekeeping.run, "clean-up")
+        except Exception:  # noqa: BLE001 - e.g. a busy account list; tried again tomorrow
+            _log.exception("clean-up failed")
         if not config.is_server():
             return
         try:
@@ -356,7 +359,9 @@ class _RequestSizeLimitMiddleware:
         if config.is_server() and scope.get("method") not in ("GET", "HEAD"):
             if raw_length is None:
                 receive = self._counted(receive)
-            if headers.get(b"content-type", b"").startswith(b"multipart/"):
+            upload = headers.get(b"content-type", b"").startswith(b"multipart/")
+            # Nobody is signed in on the few open paths, and none of those saves anything.
+            if upload and config.person_or_none() is not None:
                 coming = self._MAX_BYTES if raw_length is None else int(raw_length)
                 # An export is unpacked from a temporary file: `import_zip` holds the room.
                 unpacked = str(scope.get("path", "")).rstrip("/") == "/api/data/import"

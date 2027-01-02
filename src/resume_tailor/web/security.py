@@ -93,6 +93,8 @@ class Visit:
     person: account_store.Person
     laptop: bool
     public: bool
+    #: The browser session whose 30 days began again with this request, or "".
+    renewed: str = ""
 
     @property
     def admin_page(self) -> bool:
@@ -247,18 +249,20 @@ def _visit(headers: dict[str, str], note: access.SignIn | None) -> Visit:
     """Who a request to a home server is from, or `_Refused`. A laptop code works only as
     the header and a browser session only as the cookie, so neither can stand in for the
     other. ``note`` is set on the public port, where a cookie means nothing."""
-    code = headers.get(HEADER_NAME, "")
+    code, renewed = headers.get(HEADER_NAME, ""), ""
     if code:
         person = account_store.who(code, "laptop")
     elif note is not None:
         person = _from_note(note)
     else:
-        person = account_store.who(_session_cookie(headers), "browser")
+        session = _session_cookie(headers)
+        person, again = account_store.use(session, "browser") or (None, False)
+        renewed = session if again else ""
     if person is None:
         raise _Refused(401, "auth", "You are signed out. Open a new sign-in link to continue.")
     if not person.active:
         raise _Refused(403, "paused", "This account is paused. Ask whoever runs the server.")
-    return Visit(person, laptop=bool(code), public=note is not None)
+    return Visit(person, laptop=bool(code), public=note is not None, renewed=renewed)
 
 
 def _under(path: str, prefix: str) -> bool:
@@ -273,17 +277,36 @@ def _offered(scope: dict[str, Any], path: str, method: str) -> str:
     return (query.get("t") or [""])[0]
 
 
-async def _sign_in(
-    scope: dict[str, Any], send, headers: dict[str, str], token: str, max_age: int | None = None
-) -> None:
-    """Set the session cookie and open the app. Without ``max_age`` the cookie ends with
-    the browser window."""
+def _cookie(
+    scope: dict[str, Any], headers: dict[str, str], token: str, max_age: int | None
+) -> bytes:
+    """The session cookie. Without ``max_age`` it ends with the browser window."""
     secure = own_address(scope, headers).startswith("https:")
-    cookie = (
+    return (
         f"{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/"
         + (f"; Max-Age={max_age}" if max_age is not None else "")
         + ("; Secure" if secure else "")
     ).encode("latin-1")
+
+
+def _a_month() -> int:
+    return int(account_store.LIFETIME["browser"].total_seconds())
+
+
+def _renewing(send: Any, cookie: bytes) -> Any:
+    """``send`` that also gives the browser ``cookie``."""
+    async def _send(message: Any) -> None:
+        if message["type"] == "http.response.start":
+            headers = [*(message.get("headers") or []), (b"set-cookie", cookie)]
+            message = {**message, "headers": headers}
+        await send(message)
+    return _send
+
+
+async def _sign_in(
+    scope: dict[str, Any], send, headers: dict[str, str], token: str, max_age: int | None = None
+) -> None:
+    """Set the session cookie and open the app."""
     # `?v=<version>` is a fresh cache key for `/`, so a webview holding a stale index.html
     # from an older release loads the new one exactly once (the SPA strips the param on
     # boot).
@@ -295,7 +318,7 @@ async def _sign_in(
         "status": 303,
         "headers": [
             (b"location", location),
-            (b"set-cookie", cookie),
+            (b"set-cookie", _cookie(scope, headers, token, max_age)),
             (b"cache-control", b"no-store"),
             (b"content-length", b"0"),
         ],
@@ -470,13 +493,14 @@ class RequestGateMiddleware:
         offered = _offered(scope, path, method)
         redeemed = await run_in_threadpool(account_store.redeem, offered) if offered else None
         if redeemed is not None:
-            lasts = account_store.LIFETIME["browser"]
-            await _sign_in(scope, send, headers, redeemed[1], max_age=int(lasts.total_seconds()))
+            await _sign_in(scope, send, headers, redeemed[1], max_age=_a_month())
             return
         if not path.startswith("/api/") or path in _PUBLIC_PATHS:
             await self.app(scope, receive, send)  # the page itself, which holds no data
             return
         visit = await run_in_threadpool(_visit, headers, None)
+        if visit.renewed:
+            send = _renewing(send, _cookie(scope, headers, visit.renewed, _a_month()))
         await self._run_as(scope, receive, send, path, visit)
 
     async def _run_as(self, scope, receive, send, path: str, visit: Visit) -> None:

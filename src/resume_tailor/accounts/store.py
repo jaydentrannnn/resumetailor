@@ -359,6 +359,13 @@ def issue(person_id: str, kind: Kind) -> str:
 
 def who(token: str, kind: Kind) -> Person | None:
     """Whose token this is, or None. The caller decides what a paused account may do."""
+    used = use(token, kind)
+    return used[0] if used else None
+
+
+def use(token: str, kind: Kind) -> tuple[Person, bool] | None:
+    """`who`, and whether the token's lifetime began again with this use: every ten
+    minutes at most, and then the browser's cookie has to be renewed too."""
     if not token:
         return None
     now = _now()
@@ -370,13 +377,15 @@ def who(token: str, kind: Kind) -> Person | None:
         ).fetchone()
         if row is None:
             return None
-        if (row["last_used_at"] or "") < (now - _TOUCH_EVERY).isoformat():
+        renewed = (row["last_used_at"] or "") < (now - _TOUCH_EVERY).isoformat()
+        if renewed:
             life = LIFETIME[kind]
-            conn.execute(
-                "UPDATE tokens SET last_used_at=?, expires_at=? WHERE hash=?",
-                (now.isoformat(), (now + life).isoformat() if life else None, row["hash"]),
-            )
-    return _person(row)
+            with _TURN:
+                conn.execute(
+                    "UPDATE tokens SET last_used_at=?, expires_at=? WHERE hash=?",
+                    (now.isoformat(), (now + life).isoformat() if life else None, row["hash"]),
+                )
+    return _person(row), renewed
 
 
 def redeem(token: str) -> tuple[Person, str] | None:
@@ -408,7 +417,7 @@ def devices(person_id: str) -> dict[str, int]:
 def saw(person_id: str) -> None:
     """Somebody signed in by Cloudflare is here; those have no token of ours to mark."""
     now = _now()
-    with _open() as conn:
+    with _TURN, _open() as conn:
         conn.execute(
             "UPDATE people SET seen_at=? WHERE id=? AND COALESCE(seen_at, '') < ?",
             (now.isoformat(), person_id, (now - _TOUCH_EVERY).isoformat()),

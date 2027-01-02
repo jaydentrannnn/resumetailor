@@ -1,5 +1,9 @@
 """The one place a request to a home server gets its person (`web/security.py`)."""
 
+import sqlite3
+from datetime import timedelta
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -51,6 +55,28 @@ def test_a_link_signs_the_browser_in_for_a_month(web, bob):
     store.set_status(bob.id, "active")
     store.sign_out(bob.id)
     assert web.get("/api/jobs").status_code == 401
+
+
+def test_a_browser_in_use_stays_signed_in(web, bob, on_server, monkeypatch):
+    session = _open_link(web, bob.id).cookies["rt_session"]
+    first, second = web.get("/api/jobs"), web.get("/api/jobs")
+    assert "set-cookie" not in second.headers  # every ten minutes is enough
+    monkeypatch.setattr(store, "_TOUCH_EVERY", timedelta(0))
+    for answer in (first, web.get("/api/jobs"), web.get("/api/jobs/unknown")):
+        cookie = answer.headers["set-cookie"]
+        assert cookie.startswith(f"rt_session={session};") and "Max-Age=2592000" in cookie
+        assert "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    assert web.get("/api/jobs", headers={"X-Forwarded-Proto": "https"}).headers[
+        "set-cookie"].endswith("; Secure")
+    laptop = web.get("/api/jobs", headers=on_server.headers)
+    assert laptop.status_code == 200 and "set-cookie" not in laptop.headers
+
+
+@pytest.mark.parametrize("path", ["/", "/api/health"])
+def test_an_upload_from_nobody_is_an_ordinary_refusal(web, path):
+    with config.as_person(None):  # the fixture works as Ann, a real request as nobody
+        answer = web.post(path, files={"file": ("x.pdf", b"%PDF")})
+    assert answer.status_code in (404, 405)
 
 
 @pytest.mark.parametrize("path", [
@@ -135,6 +161,19 @@ def test_a_restart_gives_each_job_back_to_its_owner(on_server, bob, monkeypatch)
     monkeypatch.setattr(after, "_ensure_worker", lambda: None)
     accounts.each_person(after.restore, "restore")
     assert {job.job_id: job.person for job in after._jobs.values()} == owners
+
+
+def test_the_daily_clean_up_goes_on_after_a_bad_day(on_server, monkeypatch):
+    days, cleaned = iter([False, False, True]), []
+
+    def each_person(_step, _what):
+        cleaned.append(len(cleaned))
+        if len(cleaned) == 1:
+            raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(web_app.accounts, "each_person", each_person)
+    web_app._clean_up_loop(SimpleNamespace(wait=lambda _seconds: next(days)))
+    assert cleaned == [0, 1, 2]
 
 
 def test_background_loops_work_for_everyone_in_turn(on_server, bob, monkeypatch):
