@@ -27,6 +27,7 @@ stage=$(mktemp -d "$root/public.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 {
     printf 'RESUME_TAILOR_ALLOWED_HOSTS=%s,%s\n' "$private" "$1"
+    printf 'RESUME_TAILOR_PUBLIC_ADDRESS=https://%s\n' "$1"
     printf 'RESUME_TAILOR_PUBLIC_PORT=8081\n'
     printf 'RESUME_TAILOR_ACCESS_TEAM=%s\n' "$team"
     printf 'RESUME_TAILOR_ACCESS_AUD=%s\n' "$aud"

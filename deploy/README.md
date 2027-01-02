@@ -714,18 +714,18 @@ before signing up.
    no code should arrive. You should see no ResumeTailor data.
 2. Try your allowed test email. The PIN lasts ten minutes. You should see only the
    matching account and no admin page. Check that a different allowed email cannot
-   open that account, even with its sign-in link. If a check fails, remove the
+   open that account. If a check fails, remove the
    published route immediately. Check both the policy and the account emails.
 3. Sign out and reopen the same address **in the same window**. The account must
    stay closed until you sign in again. To end Cloudflare's session too, open
    `https://resume.example.com/cdn-cgi/access/logout`, wait 30 seconds and check
    again. For a lost device, pause the account, remove the email from **Friends**
    and [revoke the user's sessions](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/).
-4. To make a link or a laptop code for this address, add `--public`. Without it,
-   the commands still use Tailscale.
+4. People who use this address need no sign-in link: their email opens their
+   account. For their laptop app, make a code on the admin page. It uses this
+   address. In the terminal, add `--public`:
 
    ```bash
-   sudo bash deploy/accounts.sh link "NAME" --public
    sudo bash deploy/accounts.sh code "NAME" --public
    ```
 
