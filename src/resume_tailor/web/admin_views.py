@@ -6,6 +6,7 @@ Their resumes and applications are a separate, logged page (`routes/admin_work.p
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 from resume_tailor import accounts, config, workspace
@@ -70,6 +71,12 @@ def _short(text: object) -> str:
     return (str(text or "").strip().splitlines() or [""])[0][:200]
 
 
+def _at(stamp: str | None) -> str | None:
+    """A saved time with its offset: the scheduler writes the server's local time, which
+    the admin's browser would take for its own."""
+    return datetime.fromisoformat(stamp).astimezone().isoformat() if stamp else None
+
+
 def _mailbox_set() -> bool:
     for entry in workspace.list_workspaces():
         with config.use_context(config.context_for_workspace(entry.id)):
@@ -97,11 +104,11 @@ def admin_person(person: store.Person, me: str) -> AdminPerson:
             jobs_running=sum(job.status == "running" for job in work),
             jobs_waiting=sum(job.status == "queued" for job in work),
             last_nightly=LastRun(
-                at=nightly.get("last_finished_at") or nightly.get("last_started_at"),
+                at=_at(nightly.get("last_finished_at") or nightly.get("last_started_at")),
                 error=_short(nightly.get("last_error")),
             ),
             last_mail_check=LastRun(
-                at=mail.last_attempt or mail.last_checked or None, error=_short(mail.last_error)
+                at=_at(mail.last_attempt or mail.last_checked), error=_short(mail.last_error)
             ),
             last_error=_last_error(), me=person.id == me,
         )

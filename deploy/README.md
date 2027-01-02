@@ -128,7 +128,7 @@ Do this while you can still return the PC.
     sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
     ```
 
-13. Set your time zone. The nightly backup uses it. `timedatectl list-timezones`
+13. Set your time zone. The nightly backup and everyone's nightly run use it. `timedatectl list-timezones`
     shows all names.
 
     ```bash

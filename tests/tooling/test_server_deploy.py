@@ -46,7 +46,8 @@ def test_server_compose():
     assert env["RESUME_TAILOR_PDF_BACKEND"] == "soffice"
     assert env["OLLAMA_BASE_URL"] == "https://ollama.com/v1"
     # The secrets file is never mounted: only these folders are.
-    assert [v for v in app["volumes"] if v.startswith("/")] == [
+    clock, *folders = [v for v in app["volumes"] if v.startswith("/")]
+    assert clock == "/etc/localtime:/etc/localtime:ro" and folders == [
         f"/srv/resumetailor/app/{name}:/app/{name}"
         for name in ("data", "templates", "output", "cache")
     ]

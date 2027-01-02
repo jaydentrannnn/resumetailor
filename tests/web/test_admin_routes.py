@@ -285,3 +285,14 @@ def test_a_member_reads_the_notice_before_anything_else(on_server):
     assert web.get("/api/jobs").status_code == 200
     assert ok(web.post("/api/account/sign-out")) == {"sign_out_url": None}
     assert web.get("/api/account").status_code == 401
+
+
+def test_a_saved_local_time_gets_its_offset(ann, on_server):
+    from datetime import datetime
+
+    from resume_tailor.apply.funnel import scheduler
+
+    scheduler._save_state(last_finished_at="2027-01-02T03:04:05", last_error="No source answered.")
+    run = ok(ann.get("/api/admin/people"))[0]["last_nightly"]
+    assert datetime.fromisoformat(run["at"]) == datetime(2027, 1, 2, 3, 4, 5).astimezone()
+    assert run["error"] == "No source answered."
