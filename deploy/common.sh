@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Shared by the other scripts. /srv/resumetailor is root-only: the container sees just
-# the four folders mounted from it, never the secrets file.
+# Shared by the other scripts. Only root sees the env files.
 set -euo pipefail
 umask 077
 export LC_ALL=C
@@ -33,6 +32,13 @@ check_firewall() {
 
 compose() {
     docker compose -f "$deploy/compose.yaml" "$@"
+}
+
+different_previous() {
+    local current previous
+    current=$(docker image inspect -f '{{.Id}}' "$image:current") || return 1
+    previous=$(docker image inspect -f '{{.Id}}' "$image:previous" 2>/dev/null) || return 1
+    [[ -n $previous && $previous != "$current" ]]
 }
 
 # The accounts command inside the running app (`python -m resume_tailor.accounts`).
