@@ -1,5 +1,7 @@
 """The people on a server and their sign-ins: ``<DATA_ROOT>/server/accounts.db``.
 
+`permissions`, `spending` and `admin_log` keep their tables in the same file.
+
 A token is 32 random bytes, and only its SHA-256 is stored, so a copy of this file signs
 nobody in. Each kind works in one place only (`web/security.py`):
 
@@ -11,11 +13,12 @@ nobody in. Each kind works in one place only (`web/security.py`):
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -29,6 +32,7 @@ Kind = Literal["browser", "laptop", "signin"]
 
 FILENAME = "accounts.db"
 NAME_MAX = 60
+_EMAIL = re.compile(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+")
 
 #: How long each kind lasts unused. None: until it is replaced.
 LIFETIME: dict[str, timedelta | None] = {
@@ -59,6 +63,44 @@ _MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX ix_tokens_person ON tokens(person_id, kind);
     """,
+    # Money is whole millionths of a dollar. `spend` and `admin_log` outlive the person, so
+    # a removal leaves the month's total and the log as they were.
+    """
+    ALTER TABLE people ADD COLUMN email TEXT;
+    ALTER TABLE people ADD COLUMN signed_out_at TEXT;
+    ALTER TABLE people ADD COLUMN notice_at TEXT;
+    CREATE UNIQUE INDEX ux_people_email ON people(email) WHERE email IS NOT NULL;
+    CREATE TABLE permissions(
+        person_id TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE,
+        doc TEXT NOT NULL
+    );
+    CREATE TABLE server_settings(
+        id INTEGER PRIMARY KEY CHECK(id = 1),
+        doc TEXT NOT NULL
+    );
+    CREATE TABLE spend(
+        id INTEGER PRIMARY KEY,
+        person_id TEXT NOT NULL,
+        month TEXT NOT NULL,
+        at TEXT NOT NULL,
+        model TEXT NOT NULL,
+        set_aside INTEGER NOT NULL,
+        cost INTEGER,
+        input_tokens INTEGER,
+        output_tokens INTEGER
+    );
+    CREATE INDEX ix_spend_month ON spend(month, person_id);
+    CREATE TABLE admin_log(
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        admin_id TEXT NOT NULL,
+        admin_name TEXT NOT NULL,
+        action TEXT NOT NULL,
+        person_id TEXT NOT NULL DEFAULT '',
+        person_name TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT ''
+    );
+    """,
 )
 
 
@@ -73,6 +115,12 @@ class Person:
     role: Role
     status: Status
     created_at: str
+    #: The address they sign in with at Cloudflare, in small letters.
+    email: str | None = None
+    #: When their sign-ins were last ended: an older Cloudflare sign-in no longer counts.
+    signed_out_at: str | None = None
+    #: When they agreed that the owner can see their work. An admin is not asked.
+    notice_at: str | None = None
 
     @property
     def active(self) -> bool:
@@ -139,7 +187,7 @@ def _now() -> datetime:
 
 
 def _person(row: sqlite3.Row) -> Person:
-    return Person(**{key: row[key] for key in ("id", "name", "role", "status", "created_at")})
+    return Person(**{field.name: row[field.name] for field in fields(Person)})
 
 
 def _digest(token: str) -> str:
@@ -149,20 +197,79 @@ def _digest(token: str) -> str:
 # ---- People --------------------------------------------------------------------------
 
 
-def add_person(name: str, role: Role = "member") -> Person:
-    """A new account. Its folder appears the first time it is used."""
+def _clean_name(name: str) -> str:
     name = " ".join(name.split())
     if not name or len(name) > NAME_MAX:
         raise AccountError(f"A name needs 1 to {NAME_MAX} characters.")
-    person = Person(secrets.token_hex(8), name, role, "active", _now().isoformat())
+    return name
+
+
+def _clean_email(email: str | None) -> str | None:
+    email = (email or "").strip().lower()
+    if email and (len(email) > 254 or not _EMAIL.fullmatch(email)):
+        raise AccountError("That is not an email address.")
+    return email or None
+
+
+def _check_free(conn: sqlite3.Connection, name: str, email: str | None, but: str = "") -> None:
+    """Refuse a name or email another account has."""
+    if conn.execute("SELECT 1 FROM people WHERE name=? AND id<>?", (name, but)).fetchone():
+        raise AccountError(f"There is already an account called {name}.")
+    if email and conn.execute(
+        "SELECT 1 FROM people WHERE email=? AND id<>?", (email, but)
+    ).fetchone():
+        raise AccountError(f"Another account already uses {email}.")
+
+
+def add_person(name: str, role: Role = "member", email: str | None = None) -> Person:
+    """A new account. Its folder appears the first time it is used."""
+    name, email = _clean_name(name), _clean_email(email)
+    person = Person(secrets.token_hex(8), name, role, "active", _now().isoformat(), email)
     with _changing() as conn:
-        if conn.execute("SELECT 1 FROM people WHERE name=?", (name,)).fetchone():
-            raise AccountError(f"There is already an account called {name}.")
+        _check_free(conn, name, email)
         conn.execute(
-            "INSERT INTO people(id, name, role, status, created_at) VALUES(?,?,?,?,?)",
-            (person.id, person.name, person.role, person.status, person.created_at),
+            "INSERT INTO people(id, name, role, status, created_at, email) VALUES(?,?,?,?,?,?)",
+            (person.id, person.name, person.role, person.status, person.created_at, email),
         )
     return person
+
+
+def change_person(person_id: str, name: str, email: str | None, role: Role) -> Person:
+    """Save a person's name, email and role. The last active admin stays one."""
+    name, email = _clean_name(name), _clean_email(email)
+    with _changing() as conn:
+        _check_free(conn, name, email, but=person_id)
+        if role != "admin":
+            _keep_an_admin(conn, person_id)
+        conn.execute(
+            "UPDATE people SET name=?, email=?, role=? WHERE id=?", (name, email, role, person_id)
+        )
+    return find(person_id)
+
+
+def _keep_an_admin(conn: sqlite3.Connection, without: str) -> None:
+    others = conn.execute(
+        "SELECT 1 FROM people WHERE role='admin' AND status='active' AND id<>?", (without,)
+    ).fetchone()
+    mine = conn.execute("SELECT role FROM people WHERE id=?", (without,)).fetchone()
+    if mine and mine["role"] == "admin" and others is None:
+        raise AccountError("The server needs at least one active admin.")
+
+
+def delete_person(person_id: str) -> None:
+    """Forget the account, its sign-ins and its permissions. Its folders are the
+    caller's (`accounts.archive`)."""
+    with _changing() as conn:
+        _keep_an_admin(conn, person_id)
+        conn.execute("DELETE FROM people WHERE id=?", (person_id,))
+
+
+def accept_notice(person_id: str) -> None:
+    with _changing() as conn:
+        conn.execute(
+            "UPDATE people SET notice_at=? WHERE id=? AND notice_at IS NULL",
+            (_now().isoformat(), person_id),
+        )
 
 
 def people() -> list[Person]:
@@ -189,7 +296,18 @@ def find(ref: str) -> Person:
 def set_status(person_id: str, status: Status) -> None:
     """Pause or resume an account. A paused one cannot sign in and no work runs for it."""
     with _changing() as conn:
+        if status != "active":
+            _keep_an_admin(conn, person_id)
         conn.execute("UPDATE people SET status=? WHERE id=?", (status, person_id))
+
+
+def by_email(email: str) -> Person | None:
+    """Whose account this Cloudflare sign-in is for."""
+    with _open() as conn:
+        row = conn.execute(
+            "SELECT * FROM people WHERE email=?", (email.strip().lower(),)
+        ).fetchone()
+    return _person(row) if row else None
 
 
 # ---- Sign-ins ------------------------------------------------------------------------
@@ -260,9 +378,29 @@ def devices(person_id: str) -> dict[str, int]:
     return {kind: 0 for kind in LIFETIME} | {row["kind"]: row["n"] for row in rows}
 
 
-def sign_out(person_id: str, kind: Kind | None = None) -> int:
-    """End a person's sign-ins: all of them, or one kind. Returns how many."""
+def last_seen(person_id: str) -> str | None:
+    """When any of their sign-ins was last used, to within ten minutes."""
+    with _open() as conn:
+        return conn.execute(
+            "SELECT MAX(last_used_at) FROM tokens WHERE person_id=?", (person_id,)
+        ).fetchone()[0]
+
+
+def end_session(token: str) -> None:
+    """Sign one browser out."""
     with _changing() as conn:
+        conn.execute("DELETE FROM tokens WHERE hash=? AND kind='browser'", (_digest(token),))
+
+
+def sign_out(person_id: str, kind: Kind | None = None) -> int:
+    """End a person's sign-ins: all of them, or one kind. Returns how many.
+
+    Ending the browsers also ends the Cloudflare sign-ins made up to now."""
+    with _changing() as conn:
+        if kind != "laptop":
+            conn.execute(
+                "UPDATE people SET signed_out_at=? WHERE id=?", (_now().isoformat(), person_id)
+            )
         done = conn.execute(
             "DELETE FROM tokens WHERE person_id=? AND (? IS NULL OR kind=?)",
             (person_id, kind, kind),
