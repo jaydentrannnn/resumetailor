@@ -11,6 +11,13 @@ from resume_tailor.infra import vertex_auth, vertex_catalog, vertex_oauth
 router = APIRouter(prefix="/api/vertex")
 
 
+def _require_libraries() -> None:
+    try:
+        vertex_catalog.require()
+    except vertex_catalog.NotAdded as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
 @router.get("/connection")
 def connection() -> dict:
     try:
@@ -33,6 +40,7 @@ def disconnect() -> dict:
 def authorize() -> dict:
     if config.is_server():
         raise HTTPException(409, "Use a Gemini API key on the server.")
+    _require_libraries()
     try:
         return vertex_oauth.start()
     except (vertex_auth.ConnectionError, OSError) as exc:
@@ -63,6 +71,7 @@ def cancel_authorization(flow_id: str) -> dict:
 
 @router.get("/projects")
 def projects(page_token: str = Query(default="", max_length=2048)) -> dict:
+    _require_libraries()
     try:
         current = vertex_auth.state()
         token = vertex_auth.access_token(current["revision"])
@@ -92,4 +101,5 @@ def projects(page_token: str = Query(default="", max_length=2048)) -> dict:
 
 @router.get("/models")
 def models() -> dict:
+    _require_libraries()
     return {"models": vertex_catalog.suggestions()}

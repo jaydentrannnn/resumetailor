@@ -13,9 +13,13 @@
 # watchlists, SQL schema), the built SPA, python-docx/docxtpl templates, and the
 # Playwright client with its Node driver. No browser is bundled: fills drive the
 # student's own browser over CDP or the extension relay.
+#
+# Not bundled: the Google Vertex libraries. They go into a zip beside the program
+# (dist/vertex/), which the release offers as its own download (`vertex_pack.py`).
 
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -30,6 +34,8 @@ from litellm.litellm_core_utils.default_encoding import encoding
 encoding.encode("Vertex AI tokenizer build check")
 
 ROOT = Path(SPECPATH).resolve().parents[1]  # noqa: F821 - defined by PyInstaller
+sys.path.insert(0, SPECPATH)  # noqa: F821
+import vertex_pack  # noqa: E402
 SPA = ROOT / "frontend" / "dist"
 if not (SPA / "index.html").is_file():
     raise SystemExit(f"Build the frontend first: {SPA} has no index.html")
@@ -67,15 +73,27 @@ for package in ("playwright",):
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
 
-a = Analysis(  # noqa: F821
-    [str(ROOT / "desktop" / "sidecar" / "entry.py")],
-    pathex=[str(ROOT / "src")],
-    binaries=binaries,
-    datas=datas,
-    hiddenimports=hiddenimports,
-    excludes=["tkinter", "pytest", "mypy", "ruff"],
-    noarchive=False,
-)
+
+
+def analyse(without):
+    def wanted(name):
+        return not any(name == root or name.startswith(root + ".") for root in without)
+
+    roots = {root.split(".")[0] for root in without} - {"google"}
+    return Analysis(  # noqa: F821
+        [str(ROOT / "desktop" / "sidecar" / "entry.py")],
+        pathex=[str(ROOT / "src")],
+        binaries=binaries,
+        datas=[entry for entry in datas if Path(entry[1]).parts[0] not in roots],
+        hiddenimports=[name for name in hiddenimports if wanted(name)],
+        # botocore: the Anthropic client names it for Amazon's servers, which the app never uses.
+        excludes=["tkinter", "pytest", "mypy", "ruff", "boto3", "botocore", *without],
+        noarchive=False,
+    )
+
+
+a = analyse(vertex_pack.ROOTS)
+a.datas += vertex_pack.take_out(analyse([]), a, Path(DISTPATH) / "vertex")  # noqa: F821
 pyz = PYZ(a.pure)  # noqa: F821
 exe = EXE(  # noqa: F821
     pyz,

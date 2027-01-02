@@ -1,11 +1,57 @@
 import { useEffect, useRef, useState } from "react";
-import { cancelVertexAuth, disconnectVertex, fetchVertexAuth, startVertexAuth } from "../../api";
+import {
+  addComponent,
+  cancelComponent,
+  cancelVertexAuth,
+  disconnectVertex,
+  fetchVertexAuth,
+  startVertexAuth,
+} from "../../api";
+import { PartProgress } from "../../components/PartProgress";
 import { Button } from "../../components/ui";
 import { startAdaptivePoll } from "../../lib/adaptivePoll";
+import { partOf } from "../../lib/components";
 import { describe } from "../../lib/errors";
+import { useComponents } from "../../lib/useComponents";
 import { useVertexConnection, vertexChanged } from "./useVertexConnection";
 
+/** Google Cloud in the AI models tile: its libraries first, where the app came without them. */
 export function VertexConnectionPanel() {
+  const { info, error, acting, act } = useComponents();
+  const part = partOf(info, "vertex");
+  const missing = part && !part.installed;
+  const wasMissing = useRef(false);
+  useEffect(() => {
+    if (missing) wasMissing.current = true;
+    else if (info && wasMissing.current) {
+      wasMissing.current = false;
+      vertexChanged();
+    }
+  }, [info, missing]);
+  if (!missing) return <ConnectionPanel />;
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <h3 className="text-sm font-semibold">Google Cloud support</h3>
+      <p className="mb-3 mt-1 text-xs text-ink-muted">
+        Needed once on this computer before you can connect your Google account.
+      </p>
+      <PartProgress
+        part={part}
+        label="Add Google Cloud support"
+        disabled={acting}
+        onAdd={() => void act(() => addComponent("vertex"))}
+        onCancel={() => void act(() => cancelComponent("vertex"))}
+      />
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ConnectionPanel() {
   const { connection, detail: loadDetail } = useVertexConnection(true);
   const [flow, setFlow] = useState<{ flow_id: string; authorization_url: string } | null>(null);
   const [detail, setDetail] = useState("");

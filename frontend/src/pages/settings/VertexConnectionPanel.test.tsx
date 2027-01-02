@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   cancel: vi.fn(),
   disconnect: vi.fn(),
   clear: vi.fn(),
+  components: vi.fn(),
+  add: vi.fn(),
 }));
 vi.mock("../../api", () => ({
   fetchVertexConnection: api.connection,
@@ -22,6 +24,9 @@ vi.mock("../../api", () => ({
   fetchVertexAuth: api.auth,
   cancelVertexAuth: api.cancel,
   disconnectVertex: api.disconnect,
+  getComponents: api.components,
+  addComponent: api.add,
+  cancelComponent: vi.fn(),
 }));
 vi.mock("./useModelCheck", () => ({ clearModelChecks: api.clear }));
 
@@ -42,6 +47,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   api.connection.mockResolvedValue(disconnected);
+  api.components.mockResolvedValue({ pdf: {}, parts: [] });
   api.models.mockResolvedValue({
     models: [{ id: "claude-haiku-5-5", reasoning: true, locations: [] }],
   });
@@ -62,6 +68,28 @@ afterEach(() => {
 });
 
 describe("Google connection", () => {
+  it("adds the Google libraries first where the app came without them", async () => {
+    const vertex = {
+      id: "vertex",
+      installed: false,
+      state: "idle",
+      error: "",
+      download_bytes: 41e6,
+      done_bytes: 0,
+      total_bytes: 0,
+    };
+    api.components.mockResolvedValue({ pdf: {}, parts: [vertex] });
+    render(<VertexConnectionPanel />);
+    await flush();
+    expect(screen.queryByRole("button", { name: "Connect Google Cloud" })).toBeNull();
+    api.components.mockResolvedValue({ pdf: {}, parts: [{ ...vertex, installed: true }] });
+    fireEvent.click(screen.getByRole("button", { name: "Add Google Cloud support (41 MB)" }));
+    await flush();
+    await flush();
+    expect(api.add).toHaveBeenCalledWith("vertex");
+    expect(screen.getByRole("button", { name: "Connect Google Cloud" })).toBeTruthy();
+    expect(api.clear).toHaveBeenCalled();
+  });
   it("reports an unconfigured build and disables sign-in", async () => {
     api.connection.mockResolvedValue({ ...disconnected, configured: false });
     render(<VertexConnectionPanel />);

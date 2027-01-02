@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from resume_tailor import config
-from resume_tailor.components import manager
+from resume_tailor.components import manager, vertex
 from resume_tailor.components.download import ComponentError
 from resume_tailor.web import pdf_engine
 
@@ -47,7 +47,7 @@ class EngineChoice(BaseModel):
 
 
 def _parts() -> dict[str, manager.Part]:
-    found = (pdf_engine.libreoffice_part(),)
+    found = (pdf_engine.libreoffice_part(), vertex.part())
     return {part.id: part for part in found if part is not None}
 
 
@@ -97,7 +97,10 @@ def cancel(part_id: str) -> PartInfo:
 def remove(part_id: str) -> ComponentsInfo:
     part = _part(part_id)
     try:
-        pdf_engine.remove_libreoffice(part)
+        if part.id == "libreoffice":
+            pdf_engine.remove_libreoffice(part)
+        else:
+            manager.remove(part)
     except ComponentError as exc:
         raise HTTPException(409, str(exc)) from exc
     return components()

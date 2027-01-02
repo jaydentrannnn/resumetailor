@@ -111,7 +111,8 @@ def _fontconfig() -> list[str]:
         return []
     try:
         out = subprocess.run(
-            ["fc-list", ":", "family"], capture_output=True, text=True, timeout=20, check=True
+            ["fc-list", ":", "family"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=20, check=True,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return []

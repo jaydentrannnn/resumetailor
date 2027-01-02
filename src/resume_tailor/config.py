@@ -1355,11 +1355,11 @@ def fingerprint(purpose: str, *, include_guidance: bool = True) -> str:
     backend = backend_for(purpose)
     value = f"{backend.origin or backend.provider}|{backend.model}|{backend.effort}"
     if backend.origin == "vertex_ai":
-        from importlib.metadata import version
+        from resume_tailor.infra.vertex_catalog import sdk_version
 
         value += (
             f"|{backend.vertex_project}|{backend.vertex_location}|vertex-json-v2"
-            f"|litellm:{version('litellm')}"
+            f"|litellm:{sdk_version()}"
         )
     if backend.provider == "openai" and forwards_effort(backend):
         # Results cached before OpenAI/Gemini received the effort were made without it.

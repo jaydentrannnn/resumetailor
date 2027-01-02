@@ -71,6 +71,7 @@ def _run_build(
         cmd.extend(["--workspace", active_workspace])
     completed = subprocess.run(
         cmd,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         cwd=str(config.PROJECT_ROOT),

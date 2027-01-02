@@ -556,3 +556,17 @@ still sends temperature=0.
 **Why:** LiteLLM 1.105 attaches redaction filters to `asyncio`, `httpx`, `uvicorn.error` and `uvicorn.access` part-way through its 10-15 s import. A server started with a Vertex profile imports it on the `skill-refresh` thread at startup. A record logged on the event loop in that window ran the filter, which lazily imports `litellm.rust_bridge.catalog`, so the loop waited on the import lock. The import then failed and Python dropped the half-imported package, and every later record on those loggers raised `KeyError: 'litellm'`. Uvicorn stopped answering, even `/api/health`, and no output appeared beyond "Application startup complete". The 2026-10-30 `_SDK_LOCK` only serialises our own importers, so it couldn't prevent this.
 
 **Impact:** Our own loggers lose LiteLLM's secret redaction. They never had it before LiteLLM loaded, and our httpx/uvicorn records carry no credentials (Vertex tokens travel in headers). LiteLLM's own records are still redacted.
+
+### 2027-01-01: the Google Vertex libraries left the installer
+
+- Only people with a Google Cloud project use LiteLLM and what it pulls in. They are now one zip
+  per release and platform (on Windows 54 MB, 139 MB unpacked; the app folder itself is 209 MB),
+  added with one click in Settings. Source
+  checkouts and Docker keep them as normal packages (`vertex_catalog.added()` is true there).
+- `desktop/sidecar/vertex_pack.py` takes them out of the same PyInstaller analysis that builds
+  the app, so both hold the same Python and the same shared packages. The app carries the zip's
+  size and SHA-256 and the release's address. A zip from another version is never loaded: the
+  folder name holds the version, and an update downloads its own.
+- The libraries are tested in a new process before they count as added
+  (`components/vertex.CHECK_FLAG`). `sys.path` gets the folder only then.
+- `boto3`/`botocore` are left out: LiteLLM imports them for Bedrock only.

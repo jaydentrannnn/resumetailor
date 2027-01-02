@@ -14,7 +14,10 @@ def _check_vertex_runtime() -> int:
     connect = socket.socket.connect
     socket.socket.connect = no_network
     try:
+        from resume_tailor.components import vertex
         from resume_tailor.infra.vertex_catalog import sdk
+
+        vertex.activate()
 
         sdk()
         from litellm.litellm_core_utils.default_encoding import encoding

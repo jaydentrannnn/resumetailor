@@ -453,7 +453,9 @@ lines) in the app's `.env`. Then never run dev and the app at the same time.
 1. **Release:** tag a higher version (`git tag -a v0.2.0 -m "What changed"`, then
    `git push origin v0.2.0`). The tag message becomes the release notes users see.
 2. The Release workflow builds, signs and attaches the installers plus `latest.json` to a
-   **draft** release. Installed apps don't see drafts.
+   **draft** release. Installed apps don't see drafts. It also attaches
+   `ResumeTailor-vertex-*.zip`, the Google Cloud part each app version downloads when
+   someone adds it: leave those files on every release.
 3. **Publish the draft** on GitHub when you're happy with it. That is the moment it
    ships.
 4. Installed apps check about 30 seconds after they start, then every 12 hours, and show

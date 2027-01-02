@@ -87,7 +87,7 @@ jobs:
         run: |
           exe=desktop/sidecar/dist/resumetailor-server/resumetailor-server
           [ -f "$exe.exe" ] && exe="$exe.exe"
-          python desktop/sidecar/smoke.py "$exe"
+          python desktop/sidecar/smoke.py "$exe" desktop/sidecar/dist/vertex
 
       - name: Version from the tag
         # Installers upgrade in place only when the version goes up; v1.2.3 -> 1.2.3.
@@ -134,6 +134,9 @@ jobs:
             # The updater signature, renamed to match (release_manifest.py pairs them).
             [ -f "$f.sig" ] && cp "$f.sig" "$out.sig"
           done
+          # The Google Vertex libraries: the app downloads this file from its own release
+          # and accepts only the one it was built with (desktop/sidecar/vertex_pack.py).
+          cp desktop/sidecar/dist/vertex/*.zip dist-installers/
           # macOS updates install from the .app archive, not the .dmg.
           for f in "$bundle"/macos/*.app.tar.gz; do
             [ -f "$f" ] || continue

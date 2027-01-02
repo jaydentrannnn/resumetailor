@@ -312,3 +312,12 @@ the macOS release build compiles it; Windows CI cannot catch a mistake there.
 **Why:** It runs on the user's Codex (ChatGPT) sign-in, so no API key is spent. A fresh session per order is what makes `both_orders` meaningful; one long-lived agent (e.g. an Orca terminal) would see both orders and every arm. Ignoring the user config keeps MCP servers, hooks and instructions out of the verdict. About 6 s per verdict at medium effort on gpt-6.1-sol.
 
 **Impact:** Pick gpt-6.1-sol (general workhorse) over gpt-6.1-terra (coding-tuned) for prose judging. Verdicts go in the same `judge.v2.jsonl`; use a separate eval folder per judge so verdicts from different judges never mix.
+
+### 2027-01-01: every program the app starts gets an empty stdin
+
+- The desktop shell keeps a pipe open to the sidecar's stdin and reads its end as "quit". A child
+  process inherits that pipe. On Windows a Python child then hangs while it starts, because the
+  sidecar has a read waiting on the same pipe. The packaged app's Vertex test ran into its
+  3-minute limit while the same command took 11 to 28 seconds by hand.
+- So `subprocess` calls pass `stdin=subprocess.DEVNULL`; `tests/infra/test_child_processes.py`
+  reads the source and names any call that does not. `office/` is exempt: it never runs on a desktop.

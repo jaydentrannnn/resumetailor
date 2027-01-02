@@ -119,6 +119,7 @@ def _add(part: Part, work: _Work) -> None:
     root = config.COMPONENTS_ROOT
     target = root / f"{part.id}-{part.version}.download"
     fresh = root / f"{part.id}-{part.version}.new"
+    problem = ""
     try:
         root.mkdir(parents=True, exist_ok=True)
         _require_space(root, part, target)
@@ -136,18 +137,21 @@ def _add(part: Part, work: _Work) -> None:
         target.unlink(missing_ok=True)
         part.changed()
         _remove_older(part)
-        work.progress = Progress()
     except Cancelled:
         for leftover in root.glob(f"{target.name}*"):
             leftover.unlink(missing_ok=True)
-        work.progress = Progress()
     except ComponentError as exc:
-        show("error", error=str(exc))
+        problem = str(exc)
     except Exception as exc:  # noqa: BLE001 - shown to the user; the app keeps running
         _log.exception("adding %s failed", part.id)
-        show("error", error=f"Something went wrong: {exc}")
-    finally:
+        problem = f"Something went wrong: {exc}"
+    try:
         _delete(fresh)
+    finally:  # last, so a new try never meets this one's leftovers
+        if problem:
+            show("error", error=problem)
+        else:
+            work.progress = Progress()
 
 
 def _require_space(root: Path, part: Part, target: Path) -> None:

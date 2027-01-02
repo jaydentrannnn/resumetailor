@@ -89,7 +89,8 @@ def _run(command: str | list[str]) -> int:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         return subprocess.run(
-            command, capture_output=True, timeout=_UNPACK_TIMEOUT, creationflags=flags, check=False
+            command, stdin=subprocess.DEVNULL, capture_output=True, timeout=_UNPACK_TIMEOUT,
+            creationflags=flags, check=False,
         ).returncode
     except subprocess.TimeoutExpired:
         raise ComponentError("Unpacking LibreOffice took too long. Try again.") from None

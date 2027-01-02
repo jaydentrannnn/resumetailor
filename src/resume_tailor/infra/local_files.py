@@ -24,9 +24,9 @@ def open_in_word_processor(path: Path) -> None:
         os.startfile(str(path))  # type: ignore[attr-defined]  # noqa: S606
     elif sys.platform == "darwin":
         app = "Microsoft Word" if _MAC_WORD.exists() else "LibreOffice"
-        subprocess.Popen(["open", "-a", app, str(path)])  # noqa: S603, S607
+        subprocess.Popen(["open", "-a", app, str(path)], stdin=subprocess.DEVNULL)  # noqa: S603, S607
     else:
-        subprocess.Popen(["xdg-open", str(path)])  # noqa: S603, S607
+        subprocess.Popen(["xdg-open", str(path)], stdin=subprocess.DEVNULL)  # noqa: S603, S607
 
 
 def open_default(path: Path) -> None:
@@ -34,9 +34,9 @@ def open_default(path: Path) -> None:
     if sys.platform == "win32":
         os.startfile(str(path))  # type: ignore[attr-defined]  # noqa: S606
     elif sys.platform == "darwin":
-        subprocess.Popen(["open", str(path)])  # noqa: S603, S607
+        subprocess.Popen(["open", str(path)], stdin=subprocess.DEVNULL)  # noqa: S603, S607
     else:
-        subprocess.Popen(["xdg-open", str(path)])  # noqa: S603, S607
+        subprocess.Popen(["xdg-open", str(path)], stdin=subprocess.DEVNULL)  # noqa: S603, S607
 
 
 def reveal(path: Path) -> None:
@@ -44,8 +44,10 @@ def reveal(path: Path) -> None:
     if sys.platform == "win32":
         # One command line, not a list: Popen would quote "/select,C:\a b\c.pdf" whole,
         # and Explorer then ignores /select and opens a default folder instead.
-        subprocess.Popen(f'explorer /select,"{path.resolve()}"')  # noqa: S603, S607
+        subprocess.Popen(  # noqa: S603
+            f'explorer /select,"{path.resolve()}"', stdin=subprocess.DEVNULL
+        )
     elif sys.platform == "darwin":
-        subprocess.Popen(["open", "-R", str(path)])  # noqa: S603, S607
+        subprocess.Popen(["open", "-R", str(path)], stdin=subprocess.DEVNULL)  # noqa: S603, S607
     else:
-        subprocess.Popen(["xdg-open", str(path.parent)])  # noqa: S603, S607
+        subprocess.Popen(["xdg-open", str(path.parent)], stdin=subprocess.DEVNULL)  # noqa: S603, S607

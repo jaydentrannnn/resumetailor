@@ -238,6 +238,10 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn
 
+    from resume_tailor.components import vertex
+
+    vertex.activate()
+
     from resume_tailor.web import security
     from resume_tailor.web import state as web_state
     from resume_tailor.web.app import app
@@ -274,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
             desktop_shell.receive(line)
 
         watch_stdin(_parent_gone, on_line=_from_shell)
+    threading.Thread(target=vertex.add_again_after_update, daemon=True).start()
     server.run(sockets=[sock])
     return 0
 

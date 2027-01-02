@@ -93,8 +93,11 @@ def _model_item() -> dict[str, Any]:
         if config.is_server():
             return _item("model", "AI model", False, "Use a Gemini API key on the server.",
                          "Model settings", "/settings")
-        from resume_tailor.infra import vertex_auth
+        from resume_tailor.infra import vertex_auth, vertex_catalog
 
+        if not vertex_catalog.added():
+            return _item("model", "AI model", False, str(vertex_catalog.NotAdded()),
+                         "Model settings", "/settings")
         choice = settings.ai_models.light
         if not choice.model_name or not choice.vertex_project or not choice.vertex_location:
             return _item("model", "AI model", False, "Choose a Vertex model, project and location.",

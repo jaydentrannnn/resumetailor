@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 import logging
 import os
 import re
@@ -65,10 +67,33 @@ def endpoint(project: str, location: str) -> str:
     return f"https://{host}/v1/projects/{project}/locations/{location}"
 
 
+class NotAdded(RuntimeError):
+    """The Google libraries are a download of their own (`components.vertex`)."""
+
+    def __init__(self) -> None:
+        super().__init__("Add Google Cloud support first, in Settings > AI model.")
+
+
+def added() -> bool:
+    return "litellm" in sys.modules or importlib.util.find_spec("litellm") is not None
+
+
+def require() -> None:
+    """Raise `NotAdded` unless the libraries are on this computer."""
+    if not added():
+        raise NotAdded
+
+
+def sdk_version() -> str:
+    require()
+    return importlib.metadata.version("litellm")
+
+
 _SDK_LOCK = threading.Lock()
 
 
 def sdk():
+    require()
     # One thread imports LiteLLM at a time: a fill's answer and the cover letter written
     # beside it imported it at once and deadlocked in its circular imports (2026-10-30).
     # Python then drops the half-imported package, and LiteLLM's log filter, already on

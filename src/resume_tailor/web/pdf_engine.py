@@ -7,6 +7,7 @@ happens only while nothing is being tailored, and page fit is measured again.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import time
@@ -68,6 +69,13 @@ def _added() -> None:
                 return
         except HTTPException:
             time.sleep(_RETRY_SECONDS)
+
+
+def measure_if_needed() -> None:
+    """Measure page fit for a template that came from a home server, where this is possible
+    now. It can also be started on the Template page."""
+    with contextlib.suppress(HTTPException), template_calibration.changing(tune=True) as change:
+        _switch(change)
 
 
 def _save_choice(engine: str) -> None:

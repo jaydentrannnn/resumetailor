@@ -88,9 +88,10 @@ class _Connection:
         self.deadline = float("inf")
         self.base_url = vertex_catalog.endpoint(backend.vertex_project, backend.vertex_location)
         try:
+            vertex_catalog.require()
             vertex_auth.credentials(backend.credential_revision, backend.vertex_project)
             vertex_catalog.validate_location(backend.model, backend.vertex_location)
-        except (ValueError, vertex_auth.ConnectionError) as exc:
+        except (ValueError, vertex_auth.ConnectionError, vertex_catalog.NotAdded) as exc:
             raise llm.LLMError(str(exc)) from None
         self.timeout = config.LLM_TIMEOUT
         self.max_token_cap = config.max_token_cap_for(purpose)
