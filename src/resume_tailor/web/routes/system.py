@@ -96,6 +96,9 @@ def local_models(origin: str = "ollama") -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"Unknown local server {origin!r}.")
     base_url = base()
     cloud = origin == "ollama" and config.is_ollama_cloud(base_url)
+    if config.is_server() and not cloud:
+        return {"reachable": False, "base_url": "", "models": [],
+                "detail": "The server runs no models of its own."}
     options: dict[str, Any] = {"timeout": 3.0}
     if cloud:
         key = config.credential("OLLAMA_API_KEY") or config.credential("LLM_API_KEY")

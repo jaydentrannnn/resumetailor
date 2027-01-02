@@ -110,7 +110,8 @@ def _model_item() -> dict[str, Any]:
     gaps = config.credential_gaps(profile, overrides)
     if gaps:
         return _item(
-            "model", "AI model", False, f"An API key is missing ({gaps[0]}).",
+            "model", "AI model", False,
+            gaps[0] if config.is_server() else f"An API key is missing ({gaps[0]}).",
             "Add your key", "/settings",
         )
     with config.pinned(profile, overrides=overrides, effort=effort):
@@ -138,9 +139,6 @@ def _model_item() -> dict[str, Any]:
             continue
         name = "Ollama" if origin == "ollama" else "LM Studio"
         if config.is_local_url(backend.base_url):
-            if config.is_server():
-                return _item("model", "AI model", False, "Choose a hosted model in Settings.",
-                             "Model settings", "/settings")
             problem = probe_local_server(backend.base_url)
             if problem is not None:
                 return _item(

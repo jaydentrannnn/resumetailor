@@ -57,6 +57,7 @@ import httpx2
 from pydantic import BaseModel, ValidationError
 
 from .. import config
+from ..accounts import ai_access, permissions, spending
 from . import fake_llm, llm_telemetry, model_queue, telemetry, vertex_catalog
 
 T = TypeVar("T", bound=BaseModel)
@@ -105,8 +106,7 @@ def unavailable(exc: BaseException) -> int | None:
     return int(found.group(1)) if found else None
 
 
-def _exhausted_error(base_url: str) -> LLMError:
-    wait = model_queue.queue.exhausted_for(base_url)
+def _exhausted_error(base_url: str, wait: float) -> LLMError:
     return LLMError(
         f"{base_url}: requests paused after HTTP 429; retry in about "
         f"{max(1, round(wait / 60))} min",
@@ -377,11 +377,14 @@ class _OpenAICompatClient:
         max_token_cap: int = 0,
         origin: str = "",
         send_effort: bool = False,
+        meter: ai_access.Meter | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.origin = origin
         self.send_effort = send_effort
         self.api_key = api_key
+        #: Set for the key a server's owner pays for: no request goes out without it.
+        self.meter = meter
         self.timeout = timeout
         self.structured_mode = structured_mode
         #: 0 disables escalation entirely — a truncated response fails exactly as it did
@@ -402,22 +405,26 @@ class _OpenAICompatClient:
         # `timeout` bounds the whole call, retries and backoff included: an Apply fill
         # shortens it to what is left of its budget, and a 503 storm must not overrun it.
         spent = 0.0
+        queue = _queue(self)
         for retry in range(len(_RETRY_BACKOFF) + 1):
-            if model_queue.queue.exhausted_for(self.base_url):
-                raise _exhausted_error(self.base_url)
+            if wait := queue.exhausted_for(self.base_url):
+                raise _exhausted_error(self.base_url, wait)
             attempt_started = time.monotonic()
             try:
-                with telemetry.request(self.origin, payload["model"], retry) as measured, \
-                        model_queue.queue.slot(self.base_url, self.origin):
+                with _hold(self.meter, payload) as held, \
+                        telemetry.request(self.origin, payload["model"], retry) as measured, \
+                        queue.slot(self.base_url, self.origin):
                     measured.admitted()
+                    held.sent()
                     response = httpx.post(
                         f"{self.base_url}/chat/completions",
                         headers=headers,
                         json=payload,
                         timeout=max(1.0, self.timeout - spent),
                     )
+                    held.answered(response)
                     measured.response(response)
-                    model_queue.queue.rate_limited(self.base_url, response)
+                    queue.rate_limited(self.base_url, response)
             except httpx.RequestError as exc:
                 if config.is_ollama_cloud(self.base_url):
                     raise LLMError("Could not reach Ollama Cloud. Check your internet connection.") from exc
@@ -433,7 +440,7 @@ class _OpenAICompatClient:
             spent += time.monotonic() - attempt_started
             if response.status_code not in _RETRYABLE_STATUSES or retry == len(_RETRY_BACKOFF):
                 return response
-            if model_queue.queue.exhausted_for(self.base_url):
+            if queue.exhausted_for(self.base_url):
                 return response
             delay = _retry_delay(response, retry)
             # A retry needs the backoff plus at least a second to answer in.
@@ -451,6 +458,12 @@ class _OpenAICompatClient:
 
             check_status(response, model)
             return
+        if self.meter is not None:  # the answer may name the owner's project
+            raise LLMError(
+                f"The server's AI key got HTTP {response.status_code} for {model!r}. Try again "
+                "later, or ask whoever runs the server.",
+                status=response.status_code,
+            )
         if config.is_ollama_cloud(self.base_url):
             if response.status_code in (401, 403):
                 raise LLMError("Check your Ollama Cloud API key in Settings.", status=response.status_code)
@@ -612,9 +625,49 @@ class _OpenAICompatClient:
         return _Response(parsed, finish)
 
 
+def _queue(client: _OpenAICompatClient | _AsyncOpenAICompatClient) -> Any:
+    return model_queue.queue if client.meter is None else model_queue.owner_key_queue
+
+
+def _hold(meter: ai_access.Meter | None, payload: dict[str, Any]) -> ai_access.Hold:
+    """Set money aside for one request on the owner's key; any other key needs none."""
+    if meter is None:
+        return ai_access.Hold()
+    try:
+        return meter.hold(payload)
+    except (spending.LimitReached, permissions.NotAllowed) as exc:
+        raise LLMError(str(exc)) from exc
+
+
+async def _async_hold(
+    meter: ai_access.Meter | None, payload: dict[str, Any], deadline: float
+) -> ai_access.Hold:
+    if meter is None:
+        return ai_access.Hold()
+    try:
+        return await meter.async_hold(payload, deadline)
+    except (spending.LimitReached, permissions.NotAllowed) as exc:
+        raise LLMError(str(exc)) from exc
+
+
 # --------------------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------------------
+
+
+def _backend_for(purpose: str) -> config.Backend:
+    """The stage's backend, if this person may use it."""
+    backend = config.backend_for(purpose)
+    if problem := ai_access.refusal(backend):
+        raise LLMError(problem)
+    return backend
+
+
+def _key(backend: config.Backend, purpose: str) -> tuple[str, ai_access.Meter | None]:
+    """The key to send, with the meter that goes with one a server's owner pays for."""
+    if backend.credential_ref == ai_access.GRANTED:
+        return ai_access.owner_key(backend), ai_access.Meter()
+    return config.api_key_for(purpose), None
 
 
 def client_for(purpose: str) -> Any:
@@ -629,7 +682,7 @@ def client_for(purpose: str) -> Any:
     """
     if fake_llm.enabled():  # e2e tests only; see fake_llm.py
         return fake_llm.FakeClient(purpose)
-    backend = config.backend_for(purpose)
+    backend = _backend_for(purpose)
 
     if backend.provider == "vertex_ai":
         from .vertex_llm import VertexClient
@@ -645,7 +698,8 @@ def client_for(purpose: str) -> Any:
         ), purpose, backend.origin)
 
     if backend.provider == "openai":
-        if backend.credential_ref == "OPENAI_API_KEY" and not config.api_key_for(purpose):
+        key, meter = _key(backend, purpose)
+        if backend.credential_ref == "OPENAI_API_KEY" and not key:
             raise LLMError("OpenAI needs an API key. Add it in AI model settings.")
         if not backend.base_url:
             raise LLMError(
@@ -655,9 +709,7 @@ def client_for(purpose: str) -> Any:
                 f"{config.LMSTUDIO_BASE_URL}), or 'gemini:model' (defaults to "
                 f"{config.GEMINI_BASE_URL})."
             )
-        if config.requires_key(backend.origin, backend.base_url) and not config.api_key_for(
-            purpose
-        ):
+        if config.requires_key(backend.origin, backend.base_url) and not key:
             env_names = " or ".join(config.api_key_env_for(backend.origin, backend.base_url))
             raise LLMError(
                 f"No API key found for the {backend.origin!r} provider ({purpose!r} "
@@ -666,7 +718,8 @@ def client_for(purpose: str) -> Any:
         return llm_telemetry.wrap(_OpenAICompatClient(
             base_url=backend.base_url,
             origin=backend.origin,
-            api_key=config.api_key_for(purpose),
+            api_key=key,
+            meter=meter,
             timeout=config.LLM_TIMEOUT,
             structured_mode=config.structured_mode_for(purpose),
             max_token_cap=config.max_token_cap_for(purpose),
@@ -704,11 +757,13 @@ class _AsyncOpenAICompatClient:
         self, *, base_url: str, api_key: str, structured_mode: str,
         max_token_cap: int = 0, timeout: float = 60,
         origin: str = "", send_effort: bool = False,
+        meter: ai_access.Meter | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.origin = origin
         self.send_effort = send_effort
         self.api_key = api_key
+        self.meter = meter
         self.structured_mode = structured_mode
         self.max_token_cap = max_token_cap
         self.timeout = timeout
@@ -731,31 +786,35 @@ class _AsyncOpenAICompatClient:
         if self._http is None:
             raise RuntimeError("Async model client must be used as a context manager")
         slept = 0.0
+        queue = _queue(self)
         for retry in range(len(_RETRY_BACKOFF) + 1):
-            if model_queue.queue.exhausted_for(self.base_url):
-                raise _exhausted_error(self.base_url)
+            if wait := queue.exhausted_for(self.base_url):
+                raise _exhausted_error(self.base_url, wait)
+            held = await _async_hold(self.meter, payload, deadline)
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("Apply model stage exceeded its deadline")
             try:
-                with telemetry.request(self.origin, payload["model"], retry) as measured:
+                with held, telemetry.request(self.origin, payload["model"], retry) as measured:
+                    if remaining <= 0:
+                        raise TimeoutError("Apply model stage exceeded its deadline")
                     async with asyncio.timeout(remaining):
-                        async with model_queue.queue.async_slot(
+                        async with queue.async_slot(
                             self.base_url, self.origin, deadline=deadline,
                         ):
                             measured.admitted()
+                            held.sent()
                             remaining = deadline - time.monotonic()
                             response = await self._http.post(
                                 f"{self.base_url}/chat/completions", headers=headers,
                                 json=payload, timeout=min(self.timeout, remaining),
                             )
+                            held.answered(response)
                             measured.response(response)
-                            model_queue.queue.rate_limited(self.base_url, response)
+                            queue.rate_limited(self.base_url, response)
             except httpx.RequestError as exc:
                 raise LLMError(f"Could not reach {self.base_url}: {exc}") from exc
             if response.status_code not in _RETRYABLE_STATUSES or retry == len(_RETRY_BACKOFF):
                 return response
-            if model_queue.queue.exhausted_for(self.base_url):
+            if queue.exhausted_for(self.base_url):
                 return response
             delay = _retry_delay(response, retry)
             if delay >= min(self.timeout - slept, deadline - time.monotonic()):
@@ -838,7 +897,7 @@ def async_client_for(purpose: str) -> Any:
     """Return an async client for bounded Apply model work; sync Tailor is unchanged."""
     if fake_llm.enabled():  # e2e tests only; see fake_llm.py
         return fake_llm.AsyncFakeClient(purpose)
-    backend = config.backend_for(purpose)
+    backend = _backend_for(purpose)
     if backend.provider == "vertex_ai":
         from .vertex_llm import AsyncVertexClient
 
@@ -855,17 +914,16 @@ def async_client_for(purpose: str) -> Any:
             http_client=httpx2.AsyncClient(transport=model_queue.AsyncScheduledTransport()),
         ), purpose, backend.origin, asynchronous=True)
     if backend.provider == "openai":
-        if backend.credential_ref == "OPENAI_API_KEY" and not config.api_key_for(purpose):
+        key, meter = _key(backend, purpose)
+        if backend.credential_ref == "OPENAI_API_KEY" and not key:
             raise LLMError("OpenAI needs an API key. Add it in AI model settings.")
         if not backend.base_url:
             raise LLMError(f"Provider {backend.origin!r} needs a base URL")
-        if config.requires_key(backend.origin, backend.base_url) and not config.api_key_for(
-            purpose
-        ):
+        if config.requires_key(backend.origin, backend.base_url) and not key:
             env_names = " or ".join(config.api_key_env_for(backend.origin, backend.base_url))
             raise LLMError(f"No API key found for {backend.origin!r}. Set {env_names}.")
         return llm_telemetry.wrap(_AsyncOpenAICompatClient(
-            base_url=backend.base_url, api_key=config.api_key_for(purpose),
+            base_url=backend.base_url, api_key=key, meter=meter,
             origin=backend.origin,
             structured_mode=config.structured_mode_for(purpose),
             max_token_cap=config.max_token_cap_for(purpose),

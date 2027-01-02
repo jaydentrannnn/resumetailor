@@ -87,7 +87,10 @@ def create_job(body: CreateJobRequest) -> CreateJobResponse:
         )
         if v
     }
-    gaps = config.credential_gaps(settings.model, overrides=overrides or None)
+    profile = settings.model
+    if config.is_server():
+        profile, overrides, _effort = job_routing.model_routing(settings)
+    gaps = config.credential_gaps(profile, overrides=overrides or None)
     if gaps:
         raise HTTPException(status_code=400, detail="; ".join(gaps))
     with template_ops.LOCK:

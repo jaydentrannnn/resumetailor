@@ -16,7 +16,8 @@ Backends, chosen once per process (`backend()`):
 callers namespace them per profile (see `profile_name`).
 
 On a home server each person has their own file in their own folder, never the keychain,
-which is one for the whole computer.
+which is one for the whole computer. The owner's keys that others may use are in a file
+of their own beside the account list (`owner_keys`).
 """
 
 from __future__ import annotations
@@ -173,6 +174,22 @@ _own: PerPerson[_Backend] = PerPerson(_server_backend)
 _backend_lock = threading.Lock()
 
 
+_owner_keys: _Backend | None = None
+
+
+def owner_keys() -> _Backend:
+    """The keys the owner of a server pays for. For `accounts.ai_access` only."""
+    global _owner_keys
+    with _backend_lock:
+        if _owner_keys is None:
+            forced = os.environ.get("RESUME_TAILOR_SECRETS_BACKEND", "").strip().lower()
+            folder = config.shared_dir()
+            _owner_keys = _MemoryBackend() if forced == "memory" else _FileBackend(
+                folder / "accounts_keys.enc", folder / "accounts_keys.key"
+            )
+        return _owner_keys
+
+
 def _file_backend() -> _FileBackend:
     return _FileBackend(config.DATA_ROOT / _FILE_NAME, config.DATA_ROOT / _KEY_FILE_NAME)
 
@@ -213,9 +230,9 @@ def backend() -> _Backend:
 
 def reset_backend() -> None:
     """Forget the chosen backend (tests, or after changing the env override)."""
-    global _backend, _own
+    global _backend, _own, _owner_keys
     with _backend_lock:
-        _backend = None
+        _backend = _owner_keys = None
         _own = PerPerson(_server_backend)
 
 

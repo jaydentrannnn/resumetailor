@@ -1113,12 +1113,21 @@ def backend_for(purpose: str) -> Backend:
         raise ValueError(f"Unknown stage {purpose!r}. Expected one of {PURPOSES}.")
     override = _PINNED.get()
     if override is not None:
-        return override[purpose]
+        return _allowed_backend(override[purpose], purpose)
     backends = _current_context().backends
     if not backends:
         resolve("claude")
         backends = _current_context().backends
-    return backends[purpose]
+    return _allowed_backend(backends[purpose], purpose)
+
+
+def _allowed_backend(chosen: Backend, purpose: str) -> Backend:
+    """On a server, what this person's permissions make of their choice."""
+    if not is_server():
+        return chosen
+    from resume_tailor.accounts import ai_access
+
+    return ai_access.route(chosen, purpose)
 
 
 def provider_for(purpose: str) -> str:
@@ -1252,6 +1261,7 @@ def api_key_for(purpose: str) -> str:
     header entirely when there is no key, which some servers require. Gemini is the
     exception: `llm.client_for` raises before this is even reached if its key is missing
     (see PROVIDERS_REQUIRING_KEY), so an empty string here would never actually be sent.
+    Nor is a server owner's granted key returned here, only by `ai_access.owner_key`.
     """
     backend = backend_for(purpose)
     if backend.credential_ref:
@@ -1292,6 +1302,13 @@ def credential_gaps(profile: str, overrides: Mapping[str, ModelSpec] | None = No
             )
 
     gaps: list[str] = []
+    if is_server():
+        from resume_tailor.accounts import ai_access
+
+        backends = [_backend(spec, purpose, None) for purpose, spec in resolved_specs.items()]
+        refused = [ai_access.refusal(ai_access.route(b, "extract")) for b in backends]
+        if any(refused) or ai_access.on_owner_key():
+            return list(dict.fromkeys(filter(None, refused)))
     seen: set[tuple[str, bool]] = set()
     for spec in resolved_specs.values():
         if isinstance(spec, dict):

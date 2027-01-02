@@ -46,6 +46,8 @@ _COOLDOWNS_TO_EXHAUST = 3
 _EXHAUSTED_FOR_S = 600.0
 #: Default concurrency for an endpoint by the plan its model is on.
 PLAN_CONCURRENCY = {"free": 1, "subscription": 2, "paid": 4, "local": 1}
+#: Requests at once on the key a server's owner lets others use, for everyone together.
+OWNER_KEY_CONCURRENCY = 8
 
 
 def endpoint_key(url: str) -> str:
@@ -558,6 +560,16 @@ def _today() -> str:
 
 #: One for the app. On a server one for each person: their limits, their keys' quotas.
 queue = PersonProxy(RequestQueue)
+
+
+class _OwnerKeyQueue(RequestQueue):
+    """The provider counts everyone on the owner's key as one, so they wait in one line."""
+
+    def _configured(self, key: str, pool: _Pool) -> int:
+        return OWNER_KEY_CONCURRENCY
+
+
+owner_key_queue = _OwnerKeyQueue()
 
 
 class ScheduledTransport(httpx2.HTTPTransport):
