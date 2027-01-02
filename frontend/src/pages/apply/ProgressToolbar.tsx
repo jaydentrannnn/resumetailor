@@ -22,6 +22,7 @@ import {
 import { GLOSSARY } from "../../lib/glossary";
 import { sourcesHeadline } from "../../lib/sources";
 import { AgeWindowPicker } from "./AgeWindowPicker";
+import { SEARCH_OFF, useAccount } from "../../state/accountState";
 
 /** The one-search-only options of the next Find jobs; none of them is saved. */
 export interface FindOptions {
@@ -50,6 +51,7 @@ export function FindJobsTools({
   onFind: () => void;
 }) {
   const { limit, dryRun, ageDays } = options;
+  const searchOff = useAccount()?.job_search_allowed === false;
   const { desktop, save } = useSaveOrDownload();
   const { simple } = useUiMode();
   useCommands(() => [
@@ -58,7 +60,7 @@ export function FindJobsTools({
       title: "Find jobs",
       group: "Apply",
       keywords: "search postings",
-      disabled: busy || active || !anySource,
+      disabled: searchOff || busy || active || !anySource,
       run: onFind,
     },
     {
@@ -76,7 +78,9 @@ export function FindJobsTools({
       run: () => save(applicationsReportUrl(), "applications-report.html"),
     },
   ]);
-  const findButton = (
+  const findButton = searchOff ? (
+    <span className="text-xs text-ink-muted">{SEARCH_OFF}</span>
+  ) : (
     <Button
       disabled={busy || active || !anySource}
       title={anySource ? "Look for new postings now" : "Choose what to search for first"}
@@ -89,7 +93,7 @@ export function FindJobsTools({
   if (simple) return findButton;
   return (
     <>
-      <details className="relative">
+      <details className="relative" hidden={searchOff}>
         <summary
           className={buttonClass("plain", "md", "rt-control cursor-pointer list-none")}
           title="Options for the next Find jobs only; not saved"

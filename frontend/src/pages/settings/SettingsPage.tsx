@@ -1,4 +1,5 @@
 import { useServer } from "../../state/serverMode";
+import { MAIL_OFF, useAccount } from "../../state/accountState";
 import { useSearchParams } from "react-router-dom";
 import { CommandBar, Page, Tabs, TileLayout } from "../../components/ui";
 import { WIDE, useMediaQuery } from "../../lib/useMediaQuery";
@@ -46,6 +47,7 @@ export function SettingsPage() {
   const wide = useMediaQuery(WIDE);
   const [params, setParams] = useSearchParams();
   const server = useServer();
+  const account = useAccount();
   const requested = tabFor(params.get("tab"));
   const hidden = (id: TabId) => server && (id === "home-server" || id === "browser");
   const tab = hidden(requested) ? "ai" : requested;
@@ -76,7 +78,12 @@ export function SettingsPage() {
             {tab === "data" && <DataSection />}
             {tab === "home-server" && <HomeServerSection />}
             {tab === "browser" && <BrowserSection />}
-            {tab === "email" && <EmailSection />}
+            {tab === "email" &&
+              (account?.mail_allowed === false ? (
+                <p className="text-sm">{MAIL_OFF}</p>
+              ) : (
+                <EmailSection />
+              ))}
             {tab === "agents" && <AgentsSection />}
             {tab === "about" && <AboutSection />}
           </TileLayout.Provider>

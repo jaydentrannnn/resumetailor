@@ -23,12 +23,23 @@ import { useRunState } from "../../../state/runState";
 import { BrowserPicker, ConnectionStatus } from "../../apply/BrowserConnection";
 import { StepFrame, type StepNav } from "../StepFrame";
 import { JobSourcePicker } from "./JobSourcePicker";
+import { SEARCH_OFF, useAccount } from "../../../state/accountState";
 
 /**
  * Stage 2: which job lists Find jobs searches (preselected from the target field) and
  * the browser Fill opens. The only requirement: when lists are offered, one stays on.
  */
 export function ApplySetupStep({ nav }: { nav: StepNav }) {
+  if (useAccount()?.job_search_allowed === false)
+    return (
+      <StepFrame title="Job lists" intro={SEARCH_OFF} nav={nav} complete>
+        {null}
+      </StepFrame>
+    );
+  return <JobListsStep nav={nav} />;
+}
+
+function JobListsStep({ nav }: { nav: StepNav }) {
   const { config, settings, setSettings, settingsLoaded, flushSettings } = useRunState();
   const target = config?.target_field ?? null;
   const apply = settings.apply;

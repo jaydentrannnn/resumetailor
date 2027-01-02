@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchSetupStatus, type SetupStatus } from "../../../api";
 import { Button, StatusChip, Tile } from "../../../components/ui";
+import { useAccount } from "../../../state/accountState";
 
 /** After the last step: applying is set up; where to go next. */
 export function DoneStep({
@@ -19,7 +20,8 @@ export function DoneStep({
       .then(setStatus)
       .catch(() => setStatus(null));
   }, []);
-  const ready = !!status?.ready;
+  const search = useAccount()?.job_search_allowed !== false;
+  const ready = !!status?.ready && search;
   return (
     <Tile aria-labelledby="step-title">
       <div className="space-y-3 py-4 text-center">

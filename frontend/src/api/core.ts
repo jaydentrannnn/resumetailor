@@ -1,6 +1,7 @@
 /** Fetch plumbing shared by every API module: JSON requests, error bodies, ETag polling. */
 
 import { ApiError } from "../lib/errors";
+import { emitAppEvent } from "../lib/appEvents";
 
 /** The thrown error for a failed response: FastAPI's `detail`, plus `error`/`hint` codes. */
 export async function apiError(res: Response): Promise<ApiError> {
@@ -15,6 +16,7 @@ export async function apiError(res: Response): Promise<ApiError> {
   } catch {
     /* keep statusText */
   }
+  if (res.status === 403 && code === "notice") emitAppEvent("rt:notice-needed");
   return new ApiError(detail, res.status, code, hint);
 }
 

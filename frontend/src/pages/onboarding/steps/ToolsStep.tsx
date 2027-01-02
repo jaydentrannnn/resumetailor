@@ -7,12 +7,36 @@ import { ModelsCard } from "../../settings/ModelsCard";
 import { useRoleModel } from "../../settings/useRoleModel";
 import { useSecrets } from "../../settings/useSecrets";
 import { StepFrame, type StepNav } from "../StepFrame";
+import { useAccount } from "../../../state/accountState";
+import { GrantedModels } from "../../settings/AccountCard";
 
 /**
  * The last step before the app opens: API keys, then the model that tailors and the model
  * that fills application forms. Only a working tailoring model is required.
  */
 export function ToolsStep({ nav }: { nav: StepNav }) {
+  const ai = useAccount()?.ai;
+  const { flushSettings } = useRunState();
+  if (!ai || ai.access === "own") return <OwnModelsStep nav={nav} />;
+  return (
+    <StepFrame
+      title="AI model"
+      nav={nav}
+      complete
+      onSave={flushSettings}
+      nextLabel={nav.finishes ? "Open the app" : undefined}
+      intro={
+        ai.access === "none"
+          ? "AI is off for your account."
+          : "The server owner shares these models with you."
+      }
+    >
+      <GrantedModels ai={ai} embedded />
+    </StepFrame>
+  );
+}
+
+function OwnModelsStep({ nav }: { nav: StepNav }) {
   const { flushSettings, settingsLoaded } = useRunState();
   const { secrets, storeBackend, reload } = useSecrets();
   const light = useRoleModel("light", secrets);

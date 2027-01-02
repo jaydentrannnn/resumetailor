@@ -3,6 +3,7 @@ import { CommandBar, Page, TileLayout } from "../../components/ui";
 import { useRunState } from "../../state/runState";
 import { useSourcesStatus } from "./sourceHooks";
 import { SourcesTab } from "./SourcesTab";
+import { SEARCH_OFF, useAccount } from "../../state/accountState";
 
 /**
  * Job sources: where the nightly run and Find jobs look for postings, per profile. Its own
@@ -10,6 +11,17 @@ import { SourcesTab } from "./SourcesTab";
  * setup, not part of working through the applications.
  */
 export function SourcesPage() {
+  if (useAccount()?.job_search_allowed === false)
+    return (
+      <Page>
+        <CommandBar title="Job sources" back={<Link to="/applications">← Apply</Link>} />
+        <p className="text-sm">{SEARCH_OFF}</p>
+      </Page>
+    );
+  return <AllowedSources />;
+}
+
+function AllowedSources() {
   const { settings, setSettings, settingsSaveError, settingsSaveState, flushSettings } =
     useRunState();
   const status = useSourcesStatus();

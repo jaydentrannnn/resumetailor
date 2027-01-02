@@ -4,6 +4,7 @@ import { Button, InlineHelp } from "../../components/ui";
 import { relativeTime } from "../../lib/sources";
 import { shortDate } from "../../lib/tracker";
 import { useTracker } from "./trackerContext";
+import { MAIL_OFF, useAccount } from "../../state/accountState";
 
 const ASK_CLAUDE = "Check my email for job updates";
 const SETTINGS = "/settings?tab=email";
@@ -15,6 +16,8 @@ const SETTINGS = "/settings?tab=email";
  */
 export function MailLine() {
   const { board, busy, checkEmail } = useTracker();
+  if (useAccount()?.mail_allowed === false)
+    return <p className="text-xs text-ink-muted">{MAIL_OFF}</p>;
   const mail = board?.mail;
   if (mail?.home_server) {
     return (

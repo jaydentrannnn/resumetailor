@@ -19,6 +19,7 @@ import { TextContextMenu } from "./components/TextContextMenu";
 import { AppRail } from "./components/shell/AppRail";
 import { StatusBar } from "./components/shell/StatusBar";
 import { LaptopOnly } from "./state/serverMode";
+import { AccountGate } from "./state/accountState";
 import { TabCloseNotice } from "./components/shell/TabCloseNotice";
 import { ToastProvider } from "./components/ui/Toast";
 import { RunPage } from "./pages/run/RunPage";
@@ -64,11 +65,13 @@ function AppFrame() {
     <ErrorBoundary>
       <ThemeProvider>
         <ToastProvider>
-          <WorkspaceProvider>
-            <ConfirmProvider>
-              <WorkspaceScope />
-            </ConfirmProvider>
-          </WorkspaceProvider>
+          <AccountGate>
+            <WorkspaceProvider>
+              <ConfirmProvider>
+                <WorkspaceScope />
+              </ConfirmProvider>
+            </WorkspaceProvider>
+          </AccountGate>
         </ToastProvider>
       </ThemeProvider>
     </ErrorBoundary>

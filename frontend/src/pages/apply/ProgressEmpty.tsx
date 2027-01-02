@@ -5,6 +5,7 @@ import { outcomeCopy, searchOutcome } from "../../lib/searchOutcome";
 import { useGuide } from "../../state/guideState";
 import { useRunState } from "../../state/runState";
 import { useSourcesStatus } from "./sourceHooks";
+import { useAccount } from "../../state/accountState";
 
 /**
  * The In progress tab's empty state: pick job sources when every board is off, otherwise
@@ -32,6 +33,8 @@ export function ProgressEmpty({
   const navigate = useNavigate();
   const { settings } = useRunState();
   const status = useSourcesStatus(lastChecked);
+  if (useAccount()?.job_search_allowed === false)
+    return <EmptyState title="No applications in progress" />;
   const copy = outcomeCopy(searchOutcome(settings.apply.sources, status));
   // Failed, empty or filtered searches are fixed on Job sources; nothing new is not.
   const fixOnSources = copy !== null && copy.title !== "No new postings";

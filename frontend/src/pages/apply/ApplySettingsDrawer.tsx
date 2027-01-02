@@ -17,6 +17,7 @@ import { FullOnly } from "../../components/FullOnly";
 import { useRevealed } from "../../lib/uiMode";
 import { GLOSSARY } from "../../lib/glossary";
 import { useApplicantProfile } from "../../state/applicantProfileState";
+import { SEARCH_OFF, useAccount } from "../../state/accountState";
 
 /**
  * Platforms that may auto-submit. Workday, LinkedIn, Indeed, Handshake and SmartRecruiters
@@ -65,6 +66,7 @@ export function ApplySettingsDrawer({
   notify: { enabled: boolean; supported: boolean; onChange: (on: boolean) => void };
 }) {
   const { confirm } = useConfirm();
+  const account = useAccount();
   // Re-read which browsers are installed and whether one is running each time it opens.
   useEffect(onCheckBrowser, [onCheckBrowser]);
   const apply = settings.apply;
@@ -100,7 +102,7 @@ export function ApplySettingsDrawer({
   return (
     <Modal title="Apply settings" onClose={onClose} placement="right" size="lg">
       <div className="mt-4 space-y-5 text-sm">
-        <FullOnly keep={apply.enabled || nightlyRevealed}>
+        <NightlyControls keep={apply.enabled || nightlyRevealed}>
           <Section
             title="Nightly run"
             aside={
@@ -123,7 +125,9 @@ export function ApplySettingsDrawer({
               />
             </div>
             <p className="mt-1 text-xs text-ink-muted">
-              It finds new postings and tailors your resume for each.{" "}
+              {account?.nightly_limit != null
+                ? `It finds new postings and tailors up to ${account.nightly_limit} resumes each night. `
+                : "It finds new postings and tailors your resume for each. "}
               {config?.server
                 ? "You fill the forms in your laptop app."
                 : "It never fills or submits; that only happens when you press Fill. The app must be open (or in the tray); a run missed while it was closed starts when it next opens."}
@@ -167,22 +171,24 @@ export function ApplySettingsDrawer({
               <p className="mt-1 text-xs text-danger">{scheduler.last_error}</p>
             )}
           </Section>
-        </FullOnly>
+        </NightlyControls>
 
-        <Section title="What to search">
-          <div className="flex items-center gap-3">
-            <Link
-              className={buttonClass("plain", "md", "shrink-0")}
-              to={SOURCES_PATH}
-              onClick={onClose}
-            >
-              Job sources →
-            </Link>
-            <p className="min-w-0 text-sm" aria-live="polite">
-              {sourcesSummary(apply.sources)}
-            </p>
-          </div>
-        </Section>
+        {account?.job_search_allowed !== false && (
+          <Section title="What to search">
+            <div className="flex items-center gap-3">
+              <Link
+                className={buttonClass("plain", "md", "shrink-0")}
+                to={SOURCES_PATH}
+                onClick={onClose}
+              >
+                Job sources →
+              </Link>
+              <p className="min-w-0 text-sm" aria-live="polite">
+                {sourcesSummary(apply.sources)}
+              </p>
+            </div>
+          </Section>
+        )}
 
         <Section title="Cover letters">
           <CoverLetterSetting
@@ -373,6 +379,13 @@ export function ApplySettingsDrawer({
       </div>
     </Modal>
   );
+}
+
+function NightlyControls({ keep, children }: { keep: boolean; children: ReactNode }) {
+  const account = useAccount();
+  if (account?.job_search_allowed === false) return <p>{SEARCH_OFF}</p>;
+  if (account?.nightly_allowed === false) return <p>Nightly runs are off for your account.</p>;
+  return <FullOnly keep={keep}>{children}</FullOnly>;
 }
 
 function Section({

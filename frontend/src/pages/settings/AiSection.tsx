@@ -6,9 +6,26 @@ import { ModelsCard } from "./ModelsCard";
 import { UsageCard } from "./UsageCard";
 import { useRoleModel } from "./useRoleModel";
 import { useSecrets } from "./useSecrets";
+import { useAccount } from "../../state/accountState";
+import { AccountCard, GrantedModels } from "./AccountCard";
 
 /** Settings → AI: one tile for both models (Advanced inside it), every API key, usage. */
 export function AiSection() {
+  const account = useAccount();
+  if (!account) return <OwnModels />;
+  return (
+    <div className="space-y-10">
+      <AccountCard account={account} />
+      {account.ai && account.ai.access !== "own" ? (
+        <GrantedModels ai={account.ai} />
+      ) : (
+        <OwnModels />
+      )}
+    </div>
+  );
+}
+
+function OwnModels() {
   const { settings, settingsLoaded } = useRunState();
   // Simple view: no Advanced switch (unless it is on) and no usage card.
   const { simple } = useUiMode();

@@ -5,6 +5,7 @@
  * source of truth.
  */
 export type AppEvent =
+  | "rt:notice-needed"
   /** Model settings, a key, or the template changed: the setup checklist is stale. */
   | "rt:setup-changed"
   /** The active template changed: page-fit numbers and previews are stale. */
