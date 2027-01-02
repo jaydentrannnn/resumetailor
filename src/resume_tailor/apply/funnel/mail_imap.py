@@ -31,7 +31,7 @@ import logging
 import re
 import socket
 import ssl
-import time
+import threading
 from collections.abc import Iterable, Iterator
 from datetime import date
 from email.message import EmailMessage
@@ -58,7 +58,7 @@ READ_CHARS = 8000
 _STUB_CHARS = 200
 _BATCH = 200
 _STARTTLS_PORT = 143
-#: On a server, the longest one check may keep the others waiting.
+#: On a server, the longest one connection may keep the others waiting.
 _MAX_SECONDS = 30 * 60
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -141,7 +141,30 @@ def _public_socket(host: str, port: int, timeout: float | None) -> socket.socket
     return socket.create_connection((address, port), timeout)
 
 
-class _PublicImap(imaplib.IMAP4):
+class _Limited:
+    """Hangs up after `_MAX_SECONDS`, also in the middle of an answer: a mail server that
+    sends one byte now and then never reaches the timeout of a single read."""
+
+    def open(self, *args, **kwargs) -> None:
+        super().open(*args, **kwargs)
+        # A second handle of the same connection, since STARTTLS replaces the first.
+        sock = self.sock
+        self._line = socket.fromfd(sock.fileno(), sock.family, sock.type)
+        self._limit = threading.Timer(_MAX_SECONDS, self._hang_up)
+        self._limit.daemon = True
+        self._limit.start()
+
+    def _hang_up(self) -> None:
+        with contextlib.suppress(OSError):  # It ended at this very moment.
+            self._line.shutdown(socket.SHUT_RDWR)
+
+    def shutdown(self) -> None:
+        self._limit.cancel()
+        self._line.close()
+        super().shutdown()
+
+
+class _PublicImap(_Limited, imaplib.IMAP4):
     """For a server: people type the mail server's name, and it must not be one inside the
     server's own network."""
 
@@ -149,7 +172,7 @@ class _PublicImap(imaplib.IMAP4):
         return _public_socket(self.host, self.port, timeout)
 
 
-class _PublicImapTls(imaplib.IMAP4_SSL):
+class _PublicImapTls(_Limited, imaplib.IMAP4_SSL):
     def _create_socket(self, timeout: float | None) -> socket.socket:
         return self.ssl_context.wrap_socket(
             _public_socket(self.host, self.port, timeout), server_hostname=self.host
@@ -162,11 +185,14 @@ class _Box:
     def __init__(self, account: MailAccount) -> None:
         context = ssl.create_default_context()
         server = config.is_server()
-        self._until = time.monotonic() + _MAX_SECONDS if server else float("inf")
         if account.port == _STARTTLS_PORT:
             plain = _PublicImap if server else imaplib.IMAP4
             self._imap = plain(account.host, account.port, timeout=TIMEOUT_SECONDS)
-            self._imap.starttls(ssl_context=context)
+            try:
+                self._imap.starttls(ssl_context=context)
+            except (imaplib.IMAP4.error, OSError):
+                self.logout()
+                raise
         else:
             tls = _PublicImapTls if server else imaplib.IMAP4_SSL
             self._imap = tls(account.host, account.port, ssl_context=context,
@@ -181,7 +207,6 @@ class _Box:
 
     def examine(self, name: bytes) -> bytes:
         """Open ``name`` read-only; returns its UIDVALIDITY (b"" when not given)."""
-        self._check_time()
         status, _ = self._imap.select(_quote(name), readonly=True)
         if status != "OK":
             return b""
@@ -199,20 +224,18 @@ class _Box:
         """``(uid, bytes)`` per message; ``spec`` is always a ``BODY.PEEK`` read."""
         if "BODY.PEEK" not in spec:
             raise ValueError("Only BODY.PEEK reads are allowed")
-        self._check_time()
         status, data = self._imap.uid("FETCH", b",".join(uids).decode(), spec)
         if status != "OK":
             return []
         return [(uid.group(1), item[1]) for item in data or []
                 if isinstance(item, tuple) and (uid := _UID.search(item[0]))]
 
-    def _check_time(self) -> None:
-        if time.monotonic() > self._until:
-            raise TimeoutError("The mailbox took too long.")
-
     def logout(self) -> None:
-        with contextlib.suppress(imaplib.IMAP4.error, OSError):  # Already gone.
+        try:
             self._imap.logout()
+        except (imaplib.IMAP4.error, OSError):  # Already gone: close this end.
+            with contextlib.suppress(OSError):
+                self._imap.shutdown()
 
 
 def _imap_day(day: date) -> str:

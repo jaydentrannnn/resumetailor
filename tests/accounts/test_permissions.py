@@ -1,9 +1,13 @@
 """What the owner allows a person, asked where the work is done (the AI: `test_ai_access`)."""
 
+import contextlib
 import io
 import json
 import socket
+import threading
+import time
 import zipfile
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -124,13 +128,47 @@ def test_a_mail_server_inside_the_network_is_not_reached(bea, monkeypatch, addre
         mail_imap.test(ACCOUNT.model_copy(update={"port": port}), "secret")
 
 
-def test_a_mailbox_cannot_keep_the_others_waiting_forever(bea, monkeypatch):
-    monkeypatch.setattr(mail_imap, "_PublicImapTls", lambda *a, **k: None)
-    with accounts.acting_as(bea):
-        box = mail_imap._Box(ACCOUNT)
-    box._until = 0
-    with pytest.raises(TimeoutError):
-        box.examine(b"INBOX")
+@pytest.mark.parametrize("slow_from", ["greeting", "LIST", "SEARCH", "LOGOUT"])
+def test_a_slow_mailbox_cannot_keep_the_others_waiting(bea, monkeypatch, slow_from):
+    """One byte now and then never reaches the timeout of a single read."""
+    answers = {
+        "CAPABILITY": "* CAPABILITY IMAP4REV1", "LIST": '* LIST () "/" INBOX',
+        "EXAMINE": "* OK [UIDVALIDITY 1] ok", "SEARCH": "* SEARCH",
+    }
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        conn, _ = listener.accept()
+        with conn, conn.makefile("rb") as lines, contextlib.suppress(OSError):
+            if slow_from != "greeting":
+                conn.sendall(b"* OK ready\r\n")
+                for line in lines:
+                    tag, command, *rest = line.decode().split()
+                    command = rest[0] if command == "UID" else command
+                    if command == slow_from:
+                        break
+                    answer = answers.get(command, "* OK")
+                    conn.sendall(f"{answer}\r\n{tag} OK done\r\n".encode())
+            while True:
+                conn.sendall(b"*")
+                time.sleep(0.05)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    monkeypatch.setattr(mail_imap, "_MAX_SECONDS", 0.5)
+    monkeypatch.setattr(mail_imap, "_public_socket", lambda _host, _port, timeout:
+                        socket.create_connection(listener.getsockname(), timeout))
+    monkeypatch.setattr(mail_imap._PublicImap, "starttls", lambda *_a, **_k: None)
+    account, started = ACCOUNT.model_copy(update={"port": 143}), time.monotonic()
+    with listener, accounts.acting_as(bea):
+        refused = contextlib.nullcontext() if slow_from == "LOGOUT" else pytest.raises(
+            mail_imap.MailConnectError)
+        with refused:
+            mail_imap.fetch(account, "secret", since=date(2027, 1, 1))
+        assert time.monotonic() - started < 5
+    thread.join(5)  # its connection was closed
+    assert not thread.is_alive()
+    assert not [t for t in threading.enumerate() if isinstance(t, threading.Timer)]
 
 
 # ---- Storage ---------------------------------------------------------------------------
