@@ -1,5 +1,8 @@
 """Whose job a server starts next (`web.jobs`). No worker thread: each test asks the queue."""
 
+import sqlite3
+import threading
+
 import pytest
 
 from resume_tailor import accounts
@@ -101,3 +104,28 @@ def test_the_place_in_line_counts_only_their_own(queue):
     with accounts.acting_as(bea):
         mine = [job.job_id for job in queue.iter_jobs()]
         assert [queue.queue_position(job_id) for job_id in mine] == [1, 2]
+
+
+def test_the_thread_that_starts_jobs_survives_and_looks_again(on_server, monkeypatch):
+    """The account list fails once, and an account is resumed from the terminal: nothing
+    tells the queue either time."""
+    made, started = jobs.JobQueue(), threading.Event()
+    monkeypatch.setattr(jobs, "_LOOK_AGAIN_S", 0.02)
+    monkeypatch.setattr(job_store, "save", lambda job: None)
+    monkeypatch.setattr(made, "_run_job", lambda job: (made._release(job), started.set()))
+    people, failed = store.people, threading.Event()
+
+    def busy():
+        if not failed.is_set():
+            failed.set()
+            raise sqlite3.OperationalError("database is locked")
+        return people()
+
+    monkeypatch.setattr(store, "people", busy)
+    bea = add("Bea")
+    store.set_status(bea, "paused")
+    submit(made, bea, "b1")
+    assert failed.wait(5) and not started.wait(0.2)
+    store.set_status(bea, "active")
+    assert started.wait(5)
+    made.stop()

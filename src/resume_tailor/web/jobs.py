@@ -44,6 +44,11 @@ _GAVE_UP = (
 )
 
 
+#: How often a server looks for a job it may start, even when nothing here changed: an
+#: account can also be resumed from the terminal (`python -m resume_tailor.accounts`).
+_LOOK_AGAIN_S = 15.0
+
+
 def _context(job: job_types.Job) -> config.RunContext:
     """The paths and vocabulary of the profile the job belongs to."""
     if job.workspace_id is None:
@@ -337,8 +342,8 @@ class JobQueue:
         """Dispatch waiting jobs when their requested concurrency has room."""
         while True:
             with self._idle:
-                while (job_id := self._next()) is None:
-                    self._idle.wait()
+                while (job_id := self._next_or_none()) is None:
+                    self._idle.wait(_LOOK_AGAIN_S if config.is_server() else None)
                 job = self._take(job_id)
                 job.status = "running"
                 job.emit(
@@ -363,6 +368,14 @@ class JobQueue:
             self._active -= 1
             self._running[job.person] -= 1
             self._idle.notify_all()
+
+    def _next_or_none(self) -> str | None:
+        """`_next`, for the one thread that starts everyone's jobs: nothing may end it."""
+        try:
+            return self._next()
+        except Exception:  # noqa: BLE001 - e.g. a busy account list; asked again soon
+            logger.exception("could not choose the next job")
+            return None
 
     def _next(self) -> str | None:
         """The waiting job to start now, or None. Caller holds the lock."""
