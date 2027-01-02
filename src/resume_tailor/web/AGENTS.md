@@ -35,7 +35,9 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
 - `security.py` gates every request (Host check, cross-site writes, optional token); the
   extension lane (`/api/extension/*`) authenticates with `X-RT-Extension` instead. It is the
   only place that reads or compares the session token, and on a home server the only place
-  a request gets its person (`accounts.acting_as`).
+  a request gets its person (`accounts.acting_as`). A server listens on two ports
+  (`serve.py`): on the public one every request needs Cloudflare's signed note (`access.py`),
+  and `/api/admin` answers only an admin's browser on the private one.
 - **On a home server (`config.is_server()`)** the browser routes answer 409
   (`applications._require_laptop`), a Workday password is refused, and local model servers
   are not offered. `security._NOT_ON_SERVER` lists the routes that do not exist there.
@@ -45,6 +47,10 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   person's store, and open a path read from saved data only if `config.own_path` allows it
   (a model field that holds one is a `per_person.StoredPath`). A new route needs a case in
   `tests/accounts/person_cases.py`, or `test_every_route_as_the_wrong_person` fails.
+- **Admin routes** (`routes/admin.py`, `admin_server.py`, `admin_work.py`; shapes in
+  `admin_schemas.py`): each change and each opening of someone's work is an `admin_log` line,
+  and no answer holds a key, a password or email text. An address from someone's data is a
+  link only when it is http(s).
 - **The MCP server picks one of two apps per request** (`mcp_server/client.py`):
   `RESUME_TAILOR_API`, else the linked home server, else the app on this computer.
   `_LAPTOP_ROUTES` is the one list of routes that stay on the laptop when linked; a new

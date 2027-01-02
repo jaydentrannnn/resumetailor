@@ -1223,3 +1223,27 @@ over. What broke was how a refusal looked: an imported profile could name anothe
 as its transcript (refused by the file check, but the page failed), and a bad template tag or
 a profile name over 80 characters was a 500. Still open: no outside security review has been
 done. Do that before anyone but the owner gets an account.
+
+### Accounts, stages 2 to 4: how people come in, and what the owner pays (2027-01-01)
+
+- **Two ports instead of a header.** The public entrance could have been recognised by
+  Cloudflare's header or the host name, but both are only what the sender says. The port is a
+  fact. The tunnel reaches 8081 and never 8080, and a request with `cf-ray` on 8080 is
+  refused in case the tunnel is ever pointed there.
+- **No app session behind Cloudflare.** The signed note is checked on every request and is
+  the sign-in. A cookie of our own would be a second sign-in to end, steal or forget.
+- **"Sign out everywhere" needs a short team session at Cloudflare.** Its application note
+  lasts a month, but while the team-wide session is valid Cloudflare makes a new note without
+  asking, with a new time on it, and our check by time cannot tell. Hence 15 minutes.
+- **Money is held before, settled after.** Each request holds input size plus the most output
+  it may ask for, at list price. A request waits while only the person's own unfinished
+  holds are in the way; a limit really reached says so. At startup unfinished holds count in
+  full: too much is a complaint, too little is a bill.
+- **Measured cost:** about 35,200 input and 48,980 output tokens a resume, so about $0.42 with
+  gemini-4-hydrogen at the prices of 2027-01-01. The earlier estimate of $0.20 was wrong.
+- **VACUUM before the archive.** Deleting the emails left their text in the free pages of
+  `applications.db`, and the zip copied it.
+- **The work view reads files as the other person** (`acting_as`) and sends bytes, because
+  a file response would open the file later, as the admin, and the fence refuses that.
+- **A posting's address is the member's data and the admin clicks it**, so only http(s)
+  addresses leave `admin_work.py`; `javascript:` would have run as the admin.

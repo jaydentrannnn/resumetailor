@@ -200,10 +200,38 @@ container serve several people, each with an account (`accounts/`).
   cache folders, laid out like a desktop's. `config` gives a path only for the person bound
   to the request or job; with nobody bound it raises `NoPerson`. `<DATA_ROOT>/server/` holds
   what is shared on purpose: the account list and the public list of job sources.
-- **Sign-in:** a one-use link (an hour) becomes a browser session (30 days unused). A laptop
-  app uses its own code. Only hashes are stored. `python -m resume_tailor.accounts`
-  (`deploy/accounts.sh`) adds people, makes links and codes, pauses and signs out.
-  `web/security.py` checks them; `RESUME_TAILOR_TOKEN` has no meaning on a server.
+- **Two entrances, one process** (`web/serve.py`). The private port (8080, over Tailscale)
+  takes a one-use link (an hour) that becomes a browser session (30 days unused). The public
+  port (8081, `deploy/public.sh`) is only for the Cloudflare tunnel: every request, pages
+  too, needs Cloudflare's signed note (`web/access.py`), and the email in it names the
+  account. Links and sessions mean nothing there, and anything that came through Cloudflare
+  gets nothing on the private port. A laptop app uses its own code on either, plus
+  Cloudflare's service token on the public one. `web/security.py` checks all of it;
+  `RESUME_TAILOR_TOKEN` has no meaning on a server.
+- **Signing out** sets `people.signed_out_at`; a Cloudflare note made before it is refused.
+  Cloudflare makes a fresh note without asking while its team-wide session lasts, so that
+  session must be 15 minutes (`deploy/README.md`). Pausing works at once either way.
+- **The notice:** a member reads and accepts what the owner can see before any route except
+  `/api/account` answers. A laptop code waits for it too.
+- **Permissions** (`accounts/permissions.py`, set on the admin page): AI access, nightly run
+  and its number of resumes, jobs at once, mail, job search, storage. New accounts get their
+  own AI key and no mail. The server has one more: jobs at once for everyone.
+- **The queue** (`web/jobs.py`) starts the job of whoever has the fewest running, then of
+  whoever waited longest since their last turn; a job somebody clicked goes before anyone's
+  nightly one. A paused person's jobs wait.
+- **The owner's AI key** (`accounts/ai_access.py`): only Gemini, only models with a price in
+  `PRICES`, only to Google's fixed address. For each request `llm.py` first holds the most
+  it can cost and settles it with the real usage afterwards (`accounts/spending.py`). Unknown
+  usage costs all that was held. Prices are list prices, so the owner also sets a cap at
+  Google. A member's own key goes only to Gemini, OpenAI, Claude or Ollama Cloud.
+- **Removing someone** (`accounts/archive.py`) stops their work, deletes keys, mailbox and
+  email text, packs the rest into one zip for a year, then deletes the folders. Backups made
+  before still hold everything until they rotate out.
+- **The admin page** exists only on the private port, for an admin's browser. Its log keeps
+  every change and every opening of someone's work. Backup, update and roll back are requests
+  in a file; `deploy/host.py` runs them outside the container.
+- `python -m resume_tailor.accounts` (`deploy/accounts.sh`) does the basics without the page:
+  add, list, link, code, pause, resume, sign-out.
 - **Keys** come from the person's own encrypted file, never from the server's environment.
 - **Uploaded files:** a template runs no code (`render._fill`, also on a desktop). Before
   LibreOffice opens a Word file on a server, `document/safe_docx.py` removes every pointer to
