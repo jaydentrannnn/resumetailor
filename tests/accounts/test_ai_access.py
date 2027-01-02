@@ -163,7 +163,9 @@ def test_a_client_made_before_the_grant_ended_is_refused(bea, provider):
     {"provider": "vertex_ai", "origin": "gemini", "model": "m", "base_url": ai_access.ADDRESS},
     {"provider": "openai", "origin": "custom", "model": "m", "base_url": "https://api.openai.com/v1"},
 ])
-def test_their_own_key_goes_only_to_known_providers(bea, provider, wanted):
+def test_their_own_key_goes_only_to_known_providers(bea, provider, monkeypatch, wanted):
+    # A checkout's `.env` may point Ollama at its cloud, which is a known provider.
+    monkeypatch.setattr(config, "OLLAMA_BASE_URL", "http://localhost:11434/v1")
     sent = provider().sent
     with accounts.acting_as(bea), config.pinned(wanted):
         with pytest.raises(llm.LLMError, match="On the server, choose"):
