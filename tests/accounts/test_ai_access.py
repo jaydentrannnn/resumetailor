@@ -3,6 +3,7 @@ replaced, so what reaches it is what would have been sent."""
 
 import asyncio
 import json
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -308,6 +309,24 @@ def test_a_long_wait_for_the_account_list_loses_no_answer(bea, monkeypatch):
     done.set()
     other.join()
     assert spending.usage(bea).output_tokens == 4
+
+
+@pytest.mark.parametrize("status", [200, 400])
+def test_an_answer_is_used_even_if_its_cost_cannot_be_saved(bea, provider, monkeypatch, status):
+    def locked(*_args):
+        raise sqlite3.OperationalError("database is locked")
+
+    grant(bea)
+    provider(usage=(3, 4, 7), status=status)
+    monkeypatch.setattr(spending, "settle", locked)
+    monkeypatch.setattr(spending, "give_back", locked)
+    with accounts.acting_as(bea):
+        if status == 200:
+            assert ask(max_tokens=1000).title == "x"
+        else:
+            with pytest.raises(llm.LLMError):
+                ask(max_tokens=1000)
+    assert spending.usage(bea).usd >= 1000 * OUT / 1e6  # counted high, never low
 
 
 def test_one_persons_limit_is_not_anothers(bea, provider):

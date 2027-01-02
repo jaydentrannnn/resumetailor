@@ -149,8 +149,8 @@ class VertexClient(_Connection, llm._OpenAICompatClient):
                 telemetry.request(self.origin, payload["model"], retry) as measured,
                 model_queue.queue.slot(self.base_url, self.origin, deadline=self.deadline),
             ):
-                if model_queue.queue.exhausted_for(self.base_url):
-                    raise llm._exhausted_error(self.base_url)
+                if wait := model_queue.queue.exhausted_for(self.base_url):
+                    raise llm._exhausted_error(self.base_url, wait)
                 remaining = self.deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Vertex AI request exceeded its deadline")
@@ -200,8 +200,8 @@ class AsyncVertexClient(_Connection, llm._AsyncOpenAICompatClient):
                 async with model_queue.queue.async_slot(
                     self.base_url, self.origin, deadline=deadline
                 ):
-                    if model_queue.queue.exhausted_for(self.base_url):
-                        raise llm._exhausted_error(self.base_url)
+                    if wait := model_queue.queue.exhausted_for(self.base_url):
+                        raise llm._exhausted_error(self.base_url, wait)
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise TimeoutError("Vertex AI request exceeded its deadline")

@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import sqlite3
 import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -20,6 +23,8 @@ import httpx
 from resume_tailor import config
 from resume_tailor.accounts import fence, permissions, spending, store
 from resume_tailor.infra import secret_store
+
+_log = logging.getLogger(__name__)
 
 #: The one provider whose key can be granted so far.
 PROVIDER = "gemini"
@@ -159,24 +164,30 @@ class Hold:
         self._sent = True
 
     def answered(self, response: httpx.Response) -> None:
-        if self._record is None:
-            return
         if response.is_success:
-            spending.settle(self._record, self._price, *_tokens(response))
+            self._close(spending.settle, self._price, *_tokens(response))
         else:  # refused or failed: the provider does not charge for it
-            spending.give_back(self._record)
-        self._record = None
+            self._close(spending.give_back)
 
     def __enter__(self) -> Hold:
         return self
 
     def __exit__(self, _kind: object, exc: BaseException | None, _tb: object) -> None:
-        if self._record is None:
-            return
         if not self._sent or isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-            spending.give_back(self._record)
+            self._close(spending.give_back)
         else:
-            spending.settle(self._record, self._price, None, None)
+            self._close(spending.settle, self._price, None, None)
+
+    def _close(self, change: Callable[..., None], *cost: Any) -> None:
+        """Write what the request cost, once. If that fails, the money stays set aside (the
+        total may read high, never low) and the answer, already paid for, is still used."""
+        record, self._record = self._record, None
+        if record is None:
+            return
+        try:
+            change(record, *cost)
+        except sqlite3.Error:
+            _log.exception("could not save what an AI request cost")
 
 
 def _tokens(response: httpx.Response) -> tuple[int | None, int | None]:

@@ -200,6 +200,17 @@ def test_explicit_quota_increase_failure_is_reported_without_repeated_requests(t
     assert not model_queue.queue.status()["endpoints"][0]["exhausted_seconds"]
 
 
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_a_used_up_quota_is_a_model_error(transport, monkeypatch, asynchronous):
+    monkeypatch.setattr(model_queue.queue, "exhausted_for", lambda _url: 120.0)
+    with pytest.raises(llm.LLMError, match="retry in about 2 min") as raised:
+        if asynchronous:
+            asyncio.run(parse(AsyncVertexClient(transport.backend, "extract")))
+        else:
+            parse(VertexClient(transport.backend, "extract"))
+    assert raised.value.status == 429 and not transport.seen
+
+
 def test_bad_location_is_rejected_before_sdk_can_substitute(transport):
     bad = transport.backend._replace(vertex_location="us-central1")
     with pytest.raises(llm.LLMError, match="does not support"):
