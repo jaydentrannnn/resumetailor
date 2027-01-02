@@ -1,8 +1,9 @@
-"""Smoke-test a built sidecar: startup, UI, adding the Vertex libraries, exit with stdin.
+"""Smoke-test a built sidecar: startup, UI, adding the optional parts, exit with stdin.
 
     python desktop/sidecar/smoke.py desktop/sidecar/dist/resumetailor-server/resumetailor-server \\
         desktop/sidecar/dist/vertex
 
+LibreOffice comes from its own site, as on a new computer without Word (about 370 MB).
 Standard library only, so it runs before anything else is installed. Storage goes to a
 throwaway folder, never the runner's real app-data folder.
 """
@@ -27,8 +28,28 @@ def _call(port: str, token: str, path: str, method: str = "GET") -> dict:
     request = urllib.request.Request(
         f"http://127.0.0.1:{port}/api/{path}", method=method, headers={"X-RT-Token": token}
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urllib.request.urlopen(request, timeout=180) as response:
         return json.loads(response.read())
+
+
+def _add(port: str, token: str, name: str, seconds: int) -> str:
+    """Add one part the way a person does, and wait for it; what is wrong, or ""."""
+    _call(port, token, f"components/{name}", "POST")
+    for _ in range(seconds):
+        part = {p["id"]: p for p in _call(port, token, "components")["parts"]}[name]
+        if part["error"]:
+            return f"adding {name} failed: {part['error']}"
+        if part["installed"] and part["state"] == "idle":
+            return ""
+        time.sleep(1)
+    return f"adding {name} took too long"
+
+
+def _add_libreoffice(port: str, token: str) -> str:
+    if problem := _add(port, token, "libreoffice", 900):
+        return problem
+    made = _call(port, token, "pdf/test", "POST")
+    return "" if made["ok"] and made["backend"] == "soffice" else f"no PDF: {made}"
 
 
 def _add_vertex(port: str, token: str) -> str:
@@ -42,16 +63,8 @@ def _add_vertex(port: str, token: str) -> str:
     except urllib.error.HTTPError as exc:
         if exc.code != 409:
             return f"/api/vertex/models returned {exc.code} without the libraries"
-    _call(port, token, "components/vertex", "POST")
-    for _ in range(300):
-        parts = {part["id"]: part for part in _call(port, token, "components")["parts"]}
-        if parts["vertex"]["error"]:
-            return f"adding the Vertex libraries failed: {parts['vertex']['error']}"
-        if parts["vertex"]["installed"] and parts["vertex"]["state"] == "idle":
-            break
-        time.sleep(1)
-    else:
-        return "adding the Vertex libraries took too long"
+    if problem := _add(port, token, "vertex", 300):
+        return problem
     _call(port, token, "vertex/connection")
     if not _call(port, token, "vertex/models").get("models"):
         return "the Vertex model catalog is missing"
@@ -65,7 +78,9 @@ def main(program: str, packs: str) -> int:
     threading.Thread(target=mirror.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as tmp:
         env = {**os.environ, "RESUME_TAILOR_LOG_DIR": "off"}
+        env["RESUME_TAILOR_PDF_BACKEND"] = "soffice"  # also where Word is installed
         env["RESUME_TAILOR_VERTEX_URL"] = f"http://127.0.0.1:{mirror.server_port}/{pack.name}"
+        env["LOCALAPPDATA"] = tmp  # no `.env` of an app installed on this computer
         for var in ("DATA", "TEMPLATES", "OUTPUT", "CACHE", "COMPONENTS"):
             env[f"RESUME_TAILOR_{var}_DIR"] = str(Path(tmp) / var.lower())
         proc = subprocess.Popen(
@@ -76,7 +91,7 @@ def main(program: str, packs: str) -> int:
             text=True,
         )
         # A frozen build that never gets going must fail the job, not hang it.
-        timer = threading.Timer(480, proc.kill)
+        timer = threading.Timer(1500, proc.kill)
         timer.start()
         try:
             assert proc.stdout is not None and proc.stdin is not None
@@ -93,7 +108,7 @@ def main(program: str, packs: str) -> int:
                 if b'<div id="root"' not in r.read():
                     print("the web UI is not bundled", file=sys.stderr)
                     return 1
-            if problem := _add_vertex(port, _token):
+            if problem := _add_vertex(port, _token) or _add_libreoffice(port, _token):
                 print(problem, file=sys.stderr)
                 return 1
             proc.stdin.close()

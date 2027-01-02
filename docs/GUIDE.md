@@ -358,14 +358,15 @@ Then, from the repo root:
 pip install -r requirements.lock; pip install -e . pyinstaller
 cd frontend; npm ci; npm run build; cd ..
 pyinstaller desktop\sidecar\resumetailor.spec --noconfirm --distpath desktop\sidecar\dist --workpath build\pyinstaller
-python desktop\sidecar\smoke.py desktop\sidecar\dist\resumetailor-server\resumetailor-server.exe
+python desktop\sidecar\smoke.py desktop\sidecar\dist\resumetailor-server\resumetailor-server.exe desktop\sidecar\dist\vertex
 cd desktop
 npx --yes @tauri-apps/cli@2 icon app-icon.png
 npx --yes @tauri-apps/cli@2 build --bundles nsis
 ```
 
 The installer lands in `desktop\src-tauri\target\release\bundle\nsis\`. The smoke test
-must print `sidecar OK ...` before you build the shell. The first Rust build takes about
+must print `sidecar OK ...` before you build the shell. It also downloads LibreOffice once
+(about 370 MB) and makes a PDF with it. The first Rust build takes about
 10 minutes; later builds are faster. For a local build, set the version in
 `desktop\src-tauri\tauri.conf.json` before building.
 
