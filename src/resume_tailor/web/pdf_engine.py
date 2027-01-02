@@ -44,14 +44,14 @@ def choose(engine: str) -> None:
     """Use Word or LibreOffice from now on, where both are installed."""
     if not (config.word_installed() if engine == "word" else has_libreoffice()):
         raise HTTPException(409, "It is not on this computer.")
-    with template_calibration.changing(tune=False) as change:
+    with template_calibration.changing() as change:
         _save_choice(engine)
         _switch(change)
 
 
 def remove_libreoffice(part: manager.Part) -> None:
     """Delete the app's own copy and go back to what else is there."""
-    with template_calibration.changing(tune=False) as change:
+    with template_calibration.changing() as change:
         manager.remove(part)
         _save_choice("")
         _switch(change)
@@ -63,7 +63,7 @@ def _added() -> None:
     With Word on the computer, somebody adds it only because Word did not work for them."""
     while True:
         try:
-            with template_calibration.changing(tune=False) as change:
+            with template_calibration.changing() as change:
                 _save_choice("soffice")
                 _switch(change)
                 return
@@ -74,7 +74,7 @@ def _added() -> None:
 def measure_if_needed() -> None:
     """Measure page fit for a template that came from a home server, where this is possible
     now. It can also be started on the Template page."""
-    with contextlib.suppress(HTTPException), template_calibration.changing(tune=True) as change:
+    with contextlib.suppress(HTTPException), template_calibration.changing() as change:
         _switch(change)
 
 

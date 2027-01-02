@@ -113,7 +113,7 @@ def _verify_staged_build(tagged: Path, profile: TemplateProfile) -> None:
 
 def calibrate_now() -> CalibrationJob:
     """Start measuring the active template and keep its lock until measurement ends."""
-    with template_calibration.changing(tune=True) as change:
+    with template_calibration.changing() as change:
         if not config.DEFAULT_TEMPLATE_PATH.exists():
             raise FileNotFoundError("Install a template before tuning page fit.")
         return change.start()
@@ -199,7 +199,7 @@ def _install_with_profile(
     if blockers:
         raise template_ops.TemplateValidationError("; ".join(i.message for i in blockers))
 
-    with template_calibration.changing(tune=do_calibrate) as change:
+    with template_calibration.changing() as change:
         template_library_store._library_seed_if_empty()
         template_library_store._library_preserve_orphan_live()
         template_library_store._library_ensure_room_for_new(label=label, replace=replace)

@@ -97,7 +97,7 @@ def activate_library_entry(
     not already present. Does not re-run `build_template` — tagged files travel with
     the snapshot.
     """
-    with template_calibration.changing(tune=do_calibrate) as change:
+    with template_calibration.changing() as change:
         meta = template_library_store._load_entry_meta(entry_id)
         if meta is None:
             raise template_ops.TemplateValidationError(f"Unknown template library id: {entry_id}")

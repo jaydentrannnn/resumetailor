@@ -108,6 +108,32 @@ def test_starter_install_and_activation_return_during_measurement(
     release.set()
 
 
+@pytest.mark.parametrize("new_job", [False, True])
+def test_a_change_waits_for_a_preview_and_asks_again_about_jobs(
+    client, tmp_path, monkeypatch, blocked, new_job
+):
+    c, _ = client
+    _entered, release, _ = blocked
+    release.set()
+    _point_templates_at(tmp_path, monkeypatch)
+    entry = c.post("/api/template/defaults/classic/install").json()["info"]["active_library_id"]
+    busy = []
+    monkeypatch.setattr(
+        template_calibration, "get_queue", lambda: SimpleNamespace(busy=lambda: bool(busy))
+    )
+    answers = []
+    change = threading.Thread(target=lambda: answers.append(
+        c.post(f"/api/template/library/{entry}/activate?calibrate=true")
+    ))
+    with template_ops.LOCK:  # what a preview holds
+        change.start()
+        change.join(0.6)
+        assert not answers
+        busy.extend([True] if new_job else [])
+    change.join(20)
+    assert answers[0].status_code == (409 if new_job else 200)
+
+
 def test_carries_person_and_restart_clears_state(on_server, blocked, monkeypatch):
     entered, release, people = blocked
     config.DEFAULT_TEMPLATE_PATH.parent.mkdir(parents=True, exist_ok=True)

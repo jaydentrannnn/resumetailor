@@ -114,20 +114,26 @@ class Change:
         return response
 
 
-@contextmanager
-def changing(*, tune: bool) -> Iterator[Change]:
-    """Hold the template lock for an install, activation, or measurement.
-
-    `tune` refuses at once when the lock is busy, matching a second Tune click.
-    Other changes wait for the lock. The queue is checked first so a job cannot
-    start between the check and the template write.
-    """
+def _no_job() -> None:
     if get_queue().busy():
         raise HTTPException(409, "Wait for the tailoring job to finish first.")
-    if status().state == "running" or not template_ops.LOCK.acquire(blocking=not tune):
-        raise HTTPException(409, "The template is in use. Try again in a moment.")
+
+
+@contextmanager
+def changing() -> Iterator[Change]:
+    """Hold the template lock for an install, activation, or measurement.
+
+    Waits for a preview or a save, which take seconds, and refuses while a measurement
+    runs, which takes minutes. The queue is asked before, so nobody waits for nothing,
+    and again with the lock held: what it waited for may have been a new job.
+    """
+    _no_job()
+    while not template_ops.LOCK.acquire(timeout=0.2):
+        if status().state == "running":
+            raise HTTPException(409, "The template is in use. Try again in a moment.")
     change = Change()
     try:
+        _no_job()
         yield change
     finally:
         if not change.handed_off:

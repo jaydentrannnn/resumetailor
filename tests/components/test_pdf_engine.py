@@ -80,7 +80,7 @@ class _Change:
 
 
 @contextmanager
-def _idle(*, tune):
+def _idle():
     yield _Change()
 
 
@@ -97,7 +97,7 @@ def test_adding_libreoffice_switches_to_it_and_measures_page_fit(computer, monke
     busy = [True, True, False]
 
     @contextmanager
-    def changing(*, tune):
+    def changing():
         if busy.pop(0):
             raise pdf_engine.HTTPException(409, "Wait for the tailoring job to finish first.")
         yield _Change()
