@@ -357,4 +357,8 @@ def best_fits(
         except daily_row_run.PrepareInterrupted:
             return
         except Exception as exc:  # noqa: BLE001
+            app = store.get(key)
+            if app and app.status == "tailoring":  # refused by the queue: storage is full
+                store.set_status(app, "screened_in", note=str(exc))
+                store.upsert(app)
             failed(row, exc)

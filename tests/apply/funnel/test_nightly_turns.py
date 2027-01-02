@@ -32,7 +32,7 @@ def test_no_search_refuses_both_buttons(on_server, monkeypatch):
     for endpoint, body in (("operations", find), ("daily-run", {})):
         response = web.post("/api/applications/" + endpoint, json=body)
         assert response.status_code == 403
-        assert "Job search" in response.text
+        assert "Finding jobs is not turned on" in response.json()["detail"]
     assert scheduler.load_state() == {}
 
 
@@ -78,6 +78,40 @@ def test_multiple_nights_failure_and_timeout(on_server, monkeypatch):
         assert calls == [cam, ann, bob] * 3
     finally:
         release.set()
+
+
+@pytest.mark.parametrize("gone", ["paused", "removed"])
+def test_pausing_or_removing_stops_the_run_and_frees_the_turn(on_server, monkeypatch, gone):
+    bob = store.add_person("Bob").id
+    monkeypatch.setattr(scheduler, "LOOK_SECONDS", 0.05)
+    monkeypatch.setattr(scheduler, "_TURN", threading.Lock())
+    states = []
+
+    def run(*, should_cancel, **kwargs):
+        if gone == "paused":
+            store.set_status(bob, "paused")
+        else:
+            monkeypatch.setattr(store, "get", lambda person: None)
+        for _ in range(200):
+            if should_cancel():
+                states.append(scheduler.load_state())
+                return
+            threading.Event().wait(0.05)
+
+    now = datetime(2026, 11, 1, 3)
+    with accounts.acting_as(bob):
+        assert tick(now, lambda: scheduler.supervise(run, threading.Event())) == "run"
+        for thread in threading.enumerate():
+            if thread.name == "nightly-search":
+                thread.join(5)
+        # Settled before the run was told, and nothing written for someone who is gone.
+        assert len(states) == 1 and states[0] == scheduler.load_state()
+        if gone == "paused":
+            assert "paused" in states[0]["last_error"] and states[0]["running_in"] is None
+        else:
+            assert states[0]["last_error"] is None
+    assert not scheduler._TURN.locked()
+    assert tick(now, lambda: None) == "run"
 
 
 def test_restart_and_concurrent_run_now(on_server, monkeypatch):

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 
 from resume_tailor import config, workspace
+from resume_tailor.accounts import permissions
 from resume_tailor.apply.discovery import source_rows
 from resume_tailor.apply.funnel import store, store_models, store_views
 from resume_tailor.content import bullet_tags, data, evidence_store
@@ -233,7 +234,8 @@ def run_daily(
     ``first_try_at`` is set when a restart cut today's run short and this is its second
     try: the postings added since then count towards the daily limit.
     Idempotent on known ids."""
-    access = scheduler.require_search()
+    permissions.check("job_search")
+    access = permissions.current()
     if not daily_progress._DAILY_LOCK.acquire(blocking=False):
         return daily_progress.DailySummary(
             already_running=True, date=daily_rows._today(), reason="already running"

@@ -23,15 +23,17 @@ waits for the per-request workspace context planned for the hosted version.
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import Any, Literal
 
 from resume_tailor import accounts, config
-from resume_tailor.accounts import permissions
+from resume_tailor.accounts import permissions, store
 from resume_tailor.link import settings as link_settings
 
 TICK_SECONDS = 30.0
@@ -43,6 +45,8 @@ _STATE_LOCK = threading.Lock()
 _TURN = threading.Lock()
 wake = threading.Event()
 TURN_SECONDS = 2 * 60 * 60
+#: How soon a running turn notices that its person was paused or removed.
+LOOK_SECONDS = 2.0
 
 
 #: The nightly pass starts at most this often a day, the first try included.
@@ -121,13 +125,6 @@ def _parse_date(value: Any) -> date | None:
         return None
 
 
-def require_search() -> permissions.Permissions | None:
-    access = permissions.current()
-    if access and not access.job_search:
-        raise permissions.NotAllowed("Job search is disabled for your account.")
-    return access
-
-
 def _allowed() -> bool:
     access = permissions.current()
     return access is None or (access.job_search and access.nightly)
@@ -194,7 +191,7 @@ def run_now(
     midday manual run never cancels tonight's. Returns False when another Apply
     workflow is busy (nothing is started).
     """
-    require_search()
+    permissions.check("job_search")
     if busy():
         return False
     current = now()
@@ -216,8 +213,30 @@ def finished() -> None:
     _save_state(running_in=None, last_finished_at=datetime.now().isoformat(timespec="seconds"))
 
 
+def _paused(person: str) -> bool:
+    try:
+        found = store.get(person)
+    except sqlite3.Error:  # a busy account list; asked again in a moment
+        return False
+    return found is None or not found.active
+
+
+def _why_stop(worker: threading.Thread, person: str) -> str | None:
+    """Wait for ``worker``. The reason it must stop, or None when it ended by itself."""
+    until = monotonic() + TURN_SECONDS
+    while True:
+        worker.join(max(0.0, min(LOOK_SECONDS, until - monotonic())))
+        if not worker.is_alive():
+            return None
+        if _paused(person):
+            return "The account was paused, so the nightly search was asked to stop."
+        if monotonic() >= until:
+            return "Nightly search exceeded its two-hour limit and was asked to stop."
+
+
 def supervise(run: Callable[..., Any], stop: threading.Event) -> None:
     """Only the supervisor settles a turn. A late worker cannot erase a timeout."""
+    person = config.current_person()
     cancel = threading.Event()
     error = None
 
@@ -234,15 +253,15 @@ def supervise(run: Callable[..., Any], stop: threading.Event) -> None:
         worker = threading.Thread(target=config.carry_person(work), daemon=True,
                                   name="nightly-search")
         worker.start()
-        worker.join(TURN_SECONDS)
-        if worker.is_alive():
-            cancel.set()
-            error = "Nightly search exceeded its two-hour limit and was asked to stop."
-        if not stop.is_set():
-            if error:
-                _save_state(last_error=error)
+        reason = _why_stop(worker, person) or error
+        # Written before the run is asked to stop: removing someone deletes their folder as
+        # soon as their run has ended.
+        if not stop.is_set() and store.get(person) is not None:
+            if reason:
+                _save_state(last_error=reason)
             finished()
     finally:
+        cancel.set()
         _TURN.release()
         wake.set()
 

@@ -111,6 +111,18 @@ def test_cancel_keeps_finished_and_leaves_the_rest(on_server, batch):
     assert store.get("3").status == "screened_in"
 
 
+def test_full_storage_leaves_the_best_fits_waiting(on_server, batch, monkeypatch):
+    def refuse(self, app, text):
+        store.set_status(app, "tailoring")
+        store.upsert(app)
+        raise permissions.NotAllowed("Your storage is full.")
+
+    monkeypatch.setattr(daily_row_run._RowRun, "_tailor", refuse)
+    result = daily.run_daily(settings=SETTINGS)
+    assert "storage is full" in result.errors[0]
+    assert store.get("4").status == store.get("3").status == "screened_in"
+
+
 def test_zero_and_prefilter_cost_no_tailoring(on_server, batch, monkeypatch):
     monkeypatch.setattr(permissions, "current", lambda: permissions.Permissions(nightly_limit=0))
     monkeypatch.setattr(daily_rows, "prefilter_screen",

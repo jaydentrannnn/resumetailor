@@ -52,6 +52,7 @@ import atexit
 import os
 import shutil
 import tempfile
+import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -80,6 +81,7 @@ from resume_tailor import accounts, app_settings, config, workspace  # noqa: E40
 from resume_tailor.accounts import acting  # noqa: E402
 from resume_tailor.accounts import store as account_store  # noqa: E402
 from resume_tailor.apply.forms import form_guards, submit_guard  # noqa: E402
+from resume_tailor.apply.funnel import scheduler  # noqa: E402
 from resume_tailor.content import bullet_tags, libraries, style  # noqa: E402
 from resume_tailor.document import template_analyze, template_build  # noqa: E402
 from resume_tailor.infra import secret_store  # noqa: E402
@@ -306,6 +308,8 @@ def on_server(tmp_path, monkeypatch):
         name: tmp_path / "server" / name.split("_")[0].lower() for name in config._ROOT_NAMES
     })
     monkeypatch.setenv("RESUME_TAILOR_ROLE", "server")
+    # A test that only pretends to start a nightly run never gives its turn back.
+    monkeypatch.setattr(scheduler, "_TURN", threading.Lock())
     person = account_store.add_person("Ann", "admin")
     code = account_store.issue(person.id, "laptop")
     with accounts.acting_as(person.id):
