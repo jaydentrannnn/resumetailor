@@ -120,6 +120,7 @@ def _clean_up_loop(stop: threading.Event) -> None:
         if not config.is_server():
             return
         try:
+            archive.finish()
             archive.delete_old()
         except Exception:  # noqa: BLE001 - tried again tomorrow
             _log.exception("could not delete old archives")
@@ -212,7 +213,6 @@ async def lifespan(app: FastAPI):
     only_server = server_lock.claim()
     if only_server and config.is_server():
         spending.close_unfinished()
-        archive.finish()
     if not only_server:
         _log.warning("another ResumeTailor is running on this data; its work is left to it")
     accounts.each_person(partial(_start_up, only_server), "start-up")

@@ -107,8 +107,8 @@ def remove(person: store.Person) -> Archive:
 
 
 def finish() -> None:
-    """At startup: delete the folders of someone whose removal the last process did not
-    finish. Only ever those of a person who has an archive."""
+    """Delete what is left of removed people's folders: the app stopped in the middle, or a
+    task of theirs wrote one more file. Only ever those of a person who has an archive."""
     for kept in archives():
         _delete_folders(kept.id)
 

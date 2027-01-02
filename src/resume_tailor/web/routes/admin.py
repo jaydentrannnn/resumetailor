@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from resume_tailor import accounts, config, workspace
 from resume_tailor.accounts import admin_log, archive, permissions, store
-from resume_tailor.apply.funnel import daily_progress, mail_sync
+from resume_tailor.apply.funnel import cover_on_demand, daily_progress, mail_sync
 from resume_tailor.apply.funnel import operations as apply_operations
 from resume_tailor.infra import secret_store
 from resume_tailor.link import settings as link_settings
@@ -216,11 +216,12 @@ def _stop_work(person: store.Person) -> bool:
     with accounts.acting_as(person.id):
         while True:
             for operation in apply_operations.active_all():
-                apply_operations.control(operation.operation_id, "cancel")
+                with suppress(KeyError, RuntimeError):  # it ended this moment
+                    apply_operations.control(operation.operation_id, "cancel")
             for job in queue.iter_jobs():
                 queue.cancel(job.job_id)
             idle = not (queue.busy() or apply_operations.active() or daily_progress.daily_busy()
-                        or mail_sync.running())
+                        or mail_sync.running() or cover_on_demand.busy())
             if idle or time.monotonic() >= until:
                 return idle
             time.sleep(0.2)
