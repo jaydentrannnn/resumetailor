@@ -17,14 +17,17 @@ _HEADER = struct.Struct("!BI")
 
 
 def send(conn: socket.socket, code: int, data: bytes) -> None:
+    """Write one header and payload. `code` is a kind or a reply status."""
     conn.sendall(_HEADER.pack(code, len(data)))
     conn.sendall(data)
 
 
 def receive(conn: socket.socket, *, reply: bool, timeout: float) -> tuple[int, bytes]:
+    """Read one bounded message. Refuses a bad code or length before the body."""
     deadline = monotonic() + timeout
 
     def read(count: int) -> bytes:
+        """Read exactly `count` bytes or raise when the deadline or peer ends."""
         data = bytearray()
         while len(data) < count:
             remaining = deadline - monotonic()
@@ -48,6 +51,7 @@ def receive(conn: socket.socket, *, reply: bool, timeout: float) -> tuple[int, b
 
 
 def request(address: str, kind: int, data: bytes) -> bytes:
+    """Send one document to the office socket and return the converted bytes."""
     if not 0 < len(data) <= MAX_INPUT or kind not in SUFFIXES:
         raise RuntimeError("Unsupported or empty office file, or larger than 16 MiB.")
     if not hasattr(socket, "AF_UNIX"):
@@ -68,6 +72,7 @@ def request(address: str, kind: int, data: bytes) -> bytes:
 
 
 def convert(address: str, source: Path, target: Path) -> None:
+    """Convert `source` through the office socket and write the result to `target`."""
     kind = next((k for k, ext in SUFFIXES.items() if ext == source.suffix.lower()), None)
     if kind is None:
         raise RuntimeError("Unsupported office file type.")

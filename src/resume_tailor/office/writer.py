@@ -27,6 +27,7 @@ _SIGNATURES = {
 
 
 def properties(**values):
+    """UNO PropertyValue tuple for the given names."""
     result = []
     for name, value in values.items():
         prop = uno.createUnoStruct("com.sun.star.beans.PropertyValue")
@@ -36,6 +37,7 @@ def properties(**values):
 
 
 def connect():
+    """Start one hidden LibreOffice and return its desktop, or fail within 30 seconds."""
     pipe = f"pipe,name=writer{os.getpid()};urp;"
     profile = Path(tempfile.gettempdir()) / "profile"
     proc = subprocess.Popen([
@@ -46,7 +48,8 @@ def connect():
     resolver = local.ServiceManager.createInstanceWithContext(
         "com.sun.star.bridge.UnoUrlResolver", local
     )
-    while proc.poll() is None:
+    deadline = time.monotonic() + 30
+    while proc.poll() is None and time.monotonic() < deadline:
         try:
             context = resolver.resolve(f"uno:{pipe}StarOffice.ComponentContext")
         except Exception:
@@ -55,10 +58,12 @@ def connect():
         return context.ServiceManager.createInstanceWithContext(
             "com.sun.star.frame.Desktop", context
         )
+    proc.kill()
     raise RuntimeError("Writer exited during startup.")
 
 
 def convert(desktop, kind: int, data: bytes) -> bytes:
+    """Open `data` hidden and read-only, export it, then delete the work files."""
     if not data.startswith(_SIGNATURES[kind]):
         raise RuntimeError("Unexpected file type.")
     with tempfile.TemporaryDirectory() as folder:
@@ -90,6 +95,7 @@ def convert(desktop, kind: int, data: bytes) -> bytes:
 
 
 def main():
+    """Serve conversion requests from the supervisor until the socket closes."""
     with socket.socket(fileno=int(sys.argv[1])) as conn:
         desktop = connect()
         while True:

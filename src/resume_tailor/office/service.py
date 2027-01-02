@@ -16,7 +16,10 @@ RECYCLE = 100
 
 
 class Worker:
+    """One Writer child process and the socket used to talk to it."""
+
     def __init__(self):
+        """Start the Writer process in its own session, with a private temp folder."""
         self.folder = tempfile.TemporaryDirectory()
         self.conn, child = socket.socketpair()
         try:
@@ -33,6 +36,7 @@ class Worker:
             raise
 
     def convert(self, kind: int, data: bytes) -> bytes:
+        """Send one document to Writer and wait up to the conversion time limit."""
         start = monotonic()
         self.conn.settimeout(wire.TIMEOUT)
         wire.send(self.conn, kind, data)
@@ -44,6 +48,7 @@ class Worker:
         return result
 
     def close(self):
+        """Kill Writer and its LibreOffice, then delete the work folder."""
         self.conn.close()
         with suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
@@ -52,17 +57,22 @@ class Worker:
 
 
 class Office:
+    """The live Writer, recycled after crashes, timeouts, and a fixed document count."""
+
     def __init__(self):
+        """No Writer is started until the first conversion."""
         self.worker = None
         self.count = 0
 
     def close(self):
+        """Stop the current Writer if one is running."""
         if self.worker is not None:
             self.worker.close()
             self.worker = None
             self.count = 0
 
     def convert(self, kind: int, data: bytes) -> bytes:
+        """Convert once, restarting Writer and retrying the same bytes after a failure."""
         if self.count >= RECYCLE:
             self.close()
         for attempt in range(2):
@@ -82,6 +92,7 @@ class Office:
 
 
 def handle(conn: socket.socket, office: Office) -> None:
+    """Read one request, convert it, and write one reply. Drops a broken connection."""
     with conn, suppress(OSError):
         try:
             kind, data = wire.receive(conn, reply=False, timeout=5)
@@ -93,6 +104,7 @@ def handle(conn: socket.socket, office: Office) -> None:
 
 
 def serve():
+    """Listen on the shared Unix socket and convert one document at a time."""
     office = Office()
     with socket.socket(socket.AF_UNIX) as listener:
         Path(wire.SOCKET).unlink(missing_ok=True)

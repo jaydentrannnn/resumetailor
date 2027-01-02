@@ -85,8 +85,8 @@ services:
       test: ["CMD", "/usr/bin/python3", "-m", "resume_tailor.office", "health"]
       interval: 30s
       start_interval: 2s
-      timeout: 10s
-      start_period: 15s
+      timeout: 60s
+      start_period: 30s
       retries: 3
 volumes:
   office-socket:
