@@ -57,6 +57,38 @@ def test_slow_measurement_is_pollable_and_exclusive(client, tmp_path, monkeypatc
     assert result["result"]["warnings"] == ["check fonts"]
 
 
+def test_a_save_does_not_wait_for_the_measurement(client, tmp_path, monkeypatch, blocked):
+    c, _ = client
+    entered, release, _ = blocked
+    folder = _point_templates_at(tmp_path, monkeypatch)
+    (folder / "main_template.docx").write_bytes(_minimal_docx_bytes())
+    resume = c.get("/api/master-resume").json()
+    assert c.post(URL).json()["state"] == "running" and entered.wait(2)
+    resume["contact"]["name"] = "Saved Meanwhile"
+    assert c.put("/api/master-resume", json=resume).status_code == 200
+    assert c.get("/api/master-resume").json()["contact"]["name"] == "Saved Meanwhile"
+    assert c.get(URL).json()["state"] == "running" and template_ops.LOCK.locked()
+    with template_calibration.saving():  # the lock is not handed on in the middle of a save
+        release.set()
+        assert not template_ops.LOCK.acquire(timeout=0.3)
+
+
+def test_a_save_waits_for_any_other_change():
+    saved = threading.Event()
+
+    def save():
+        with template_calibration.saving():
+            saved.set()
+
+    with template_ops.LOCK:
+        other = threading.Thread(target=save)
+        other.start()
+        assert not saved.wait(0.5)
+    assert saved.wait(5)
+    other.join()
+    assert not template_ops.LOCK.locked()
+
+
 @pytest.mark.parametrize("activate", [False, True])
 def test_starter_install_and_activation_return_during_measurement(
     client, tmp_path, monkeypatch, blocked, activate

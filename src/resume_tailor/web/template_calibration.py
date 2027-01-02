@@ -16,13 +16,17 @@ from fastapi import HTTPException
 
 from resume_tailor import config
 from resume_tailor.document import calibrate
-from resume_tailor.infra.per_person import PersonDict
+from resume_tailor.infra.per_person import PersonDict, PersonLock
 
 from . import template_info, template_ops
 from .jobs import get_queue
 from .schemas import CalibrateResponse, CalibrationJob, TemplateBuildResponse
 
 _jobs: PersonDict[str, CalibrationJob] = PersonDict()
+
+#: Held by a short save that runs while a measurement holds the template lock; the
+#: measurement gives that lock back only when no such save is under way.
+_saving = PersonLock()
 
 
 def status() -> CalibrationJob:
@@ -47,6 +51,23 @@ def _measure(job: CalibrationJob) -> None:
     finally:
         # threading.Lock can be released by another thread. The request acquired it
         # before changing the template, so no job can start in the handoff.
+        with _saving:
+            template_ops.LOCK.release()
+
+
+@contextmanager
+def saving() -> Iterator[None]:
+    """For a short save that needs the active profile to stay the same: `template_ops.LOCK`,
+    but without waiting a minute or more for a measurement. One that is running has the lock,
+    and it changes neither the profile nor anything the person edits."""
+    while not template_ops.LOCK.acquire(timeout=0.2):
+        with _saving:
+            if status().state == "running" and template_ops.LOCK.locked():
+                yield
+                return
+    try:
+        yield
+    finally:
         template_ops.LOCK.release()
 
 

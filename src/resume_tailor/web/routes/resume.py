@@ -35,7 +35,12 @@ from resume_tailor.importing import (
     resume_import_pdf,
 )
 from resume_tailor.pipeline import tag_infer
-from resume_tailor.web import skill_refresh, template_ops, template_uploads
+from resume_tailor.web import (
+    skill_refresh,
+    template_calibration,
+    template_ops,
+    template_uploads,
+)
 from resume_tailor.web.job_routing import pinned_role
 from resume_tailor.web.schemas import (
     BulletSkillsResponse,
@@ -137,7 +142,7 @@ def put_master_resume(body: dict[str, Any]) -> ValidateResponse:
 
     A rejected write is a 400, matching the sibling `merge_master_resume` route — a
     mutating route reporting "wrote nothing" as HTTP 200 is exactly the case a caller
-    is least likely to check for. The write itself is held under `template_ops.LOCK`:
+    is least likely to check for. The write itself is held under the template lock:
     `_write_master_resume` resolves `config.MASTER_RESUME_PATH` at call time, which
     `activate_workspace` rebinds under the same lock — without it, a save racing a
     profile switch can land in the *new* workspace's file instead of the one the user
@@ -153,7 +158,7 @@ def put_master_resume(body: dict[str, Any]) -> ValidateResponse:
             ),
         ) from exc
 
-    with template_ops.LOCK:
+    with template_calibration.saving():
         _write_master_resume(resume, note="saved in the editor")
 
     bullets = resume.all_bullets()
@@ -173,7 +178,7 @@ def put_master_resume(body: dict[str, Any]) -> ValidateResponse:
 @router.get("/api/master-resume/versions")
 def list_master_resume_versions() -> dict[str, Any]:
     """Saved versions, newest first (see `resume_versions`)."""
-    with template_ops.LOCK:
+    with template_calibration.saving():
         return {"versions": resume_versions.list_versions(), "keep": resume_versions.KEEP}
 
 

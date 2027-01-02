@@ -16,7 +16,7 @@ from resume_tailor.link import settings as link_settings
 from resume_tailor.model_selection import migrated_models
 from resume_tailor.pipeline import coverletter, expand, fit_types, rewrite_prompts
 from resume_tailor.pipeline.events import ProgressEvent
-from resume_tailor.web import skill_refresh, template_ops
+from resume_tailor.web import skill_refresh, template_calibration
 from resume_tailor.web import state as web_state
 from resume_tailor.web.schemas import (
     ConfigResponse,
@@ -306,12 +306,12 @@ def get_settings() -> SettingsResponse:
 def put_settings(body: SettingsUpdateRequest) -> SettingsResponse:
     """Persist new run defaults for the active profile.
 
-    Held under `template_ops.LOCK`: `workspace.save_settings(None)` resolves
+    Held under the template lock: `workspace.save_settings(None)` resolves
     `config.SETTINGS_PATH` at call time, which `activate_workspace` rebinds under the
     same lock — without it, a save racing a profile switch can land in the *new*
     workspace's settings file.
     """
-    with template_ops.LOCK:
+    with template_calibration.saving():
         if "target_field" in body.model_fields_set:
             workspace.save_settings(body.settings.model_dump(), target_field=body.target_field)
         else:
@@ -327,7 +327,7 @@ def put_settings(body: SettingsUpdateRequest) -> SettingsResponse:
 @router.put("/api/settings/target-field", response_model=ConfigResponse)
 def put_target_field(body: TargetFieldRequest) -> ConfigResponse:
     """Update profile guidance without overwriting pending run-setting edits."""
-    with template_ops.LOCK:
+    with template_calibration.saving():
         raw = workspace.load_settings()
         workspace.save_settings(raw["defaults"], target_field=body.target_field)
         return _config_response(consume_migrated=False)
