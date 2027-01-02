@@ -9,6 +9,7 @@ import {
   type EffortStep,
 } from "../../lib/effortSteps";
 import { useRunState } from "../../state/runState";
+import { aiOnServer } from "../../state/serverMode";
 import { SELECT_WIDTH } from "./selectWidth";
 import { useVertexConnection } from "./useVertexConnection";
 import { withEffortMode } from "../../lib/advancedSettings";
@@ -21,7 +22,7 @@ export function EffortSetting() {
   const { settings, setSettings, config } = useRunState();
   const models = modelsFor(settings);
   const vertex = useVertexConnection(
-    !config?.server && [models.light, models.heavy].some((m) => m.provider === "vertex_ai"),
+    !aiOnServer(config) && [models.light, models.heavy].some((m) => m.provider === "vertex_ai"),
   );
   const usesEffort = (role: "light" | "heavy") => receivesEffort(models[role], vertex.models);
   const custom = settings.effort != null;

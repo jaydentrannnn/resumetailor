@@ -9,6 +9,7 @@ import {
   startEditSession,
   type TemplateEditStatus,
 } from "../api";
+import { aiOnServer } from "../state/serverMode";
 import { useTemplateState } from "../state/templateState";
 import { startAdaptivePoll } from "./adaptivePoll";
 
@@ -40,7 +41,7 @@ export function useLayoutEditSession() {
   useEffect(() => {
     let live = true;
     fetchConfig()
-      .then((cfg) => live && setDesktop(Boolean(cfg.desktop && !cfg.server)))
+      .then((cfg) => live && setDesktop(Boolean(cfg.desktop) && !aiOnServer(cfg)))
       .catch(() => undefined);
     return () => {
       live = false;

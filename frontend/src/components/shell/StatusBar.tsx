@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useStatusLine } from "../../lib/toast";
-import { useApplicantProfile } from "../../state/applicantProfileState";
-import { useEditorState } from "../../state/editorState";
+import { useHomeServer } from "../../lib/useHomeServer";
+import { useUnsavedEdits } from "../../lib/useUnsavedEdits";
 import { useRunState } from "../../state/runState";
 import { Spinner, StatusMark } from "../ui";
 
@@ -15,13 +15,26 @@ const NOTE_MS = 8_000;
  * the left; unsaved edits and the tailoring run on the right. Errors are toasts instead.
  */
 export function StatusBar() {
-  const { busy, queuePosition } = useRunState();
-  const editor = useEditorState();
-  const applicant = useApplicantProfile();
-  const unsaved = editor.dirty || applicant.dirty;
+  const { busy, config, queuePosition } = useRunState();
+  const { server } = useHomeServer(!!config?.home_server);
+  const unsaved = useUnsavedEdits();
   return (
     <footer className="sticky bottom-0 z-20 flex h-(--rt-bar-bottom) items-center gap-4 border-t border-line bg-chrome px-4 text-xs text-ink-2 sm:px-6">
       <StatusMessage />
+      {server?.problem && (
+        <Link
+          to="/settings?tab=home-server"
+          className="flex min-w-0 items-center gap-1.5 hover:text-ink"
+          title={server.message}
+        >
+          <StatusMark tone="attention" />
+          <span className="truncate">
+            {server.problem === "unreachable"
+              ? "Server can’t be reached: showing this computer’s copy"
+              : "The server connection needs attention"}
+          </span>
+        </Link>
+      )}
       {unsaved && (
         <span className="flex shrink-0 items-center gap-1.5">
           <StatusMark tone="attention" />

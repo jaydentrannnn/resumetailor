@@ -10,6 +10,7 @@ import {
 } from "react-router-dom";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { getOnboarding } from "./api";
+import { onAppEvent } from "./lib/appEvents";
 import { needsWelcome, setupActive } from "./lib/onboarding";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { CommandPalette } from "./components/CommandPalette";
@@ -62,12 +63,15 @@ export default function App() {
 const router = createBrowserRouter([{ path: "/*", element: <AppFrame /> }]);
 
 function AppFrame() {
+  // Connected to a server or disconnected: every page's data now comes from elsewhere.
+  const [moves, setMoves] = useState(0);
+  useEffect(() => onAppEvent("rt:home-server-changed", () => setMoves((n) => n + 1)), []);
   return (
     <ErrorBoundary>
       <ThemeProvider>
         <ToastProvider>
           <AccountGate>
-            <WorkspaceProvider>
+            <WorkspaceProvider key={moves}>
               <ConfirmProvider>
                 <WorkspaceScope />
               </ConfirmProvider>

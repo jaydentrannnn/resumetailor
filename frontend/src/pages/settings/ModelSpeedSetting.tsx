@@ -11,6 +11,7 @@ import {
 import { useToast } from "../../lib/toast";
 import { queueEndpoints } from "../../lib/modelEndpoints";
 import { useRunState } from "../../state/runState";
+import { aiOnServer } from "../../state/serverMode";
 import { SELECT_WIDTH } from "./selectWidth";
 
 /**
@@ -114,7 +115,7 @@ export function ModelSpeedSetting() {
       </SettingRow>
       {preset === "custom" && (
         <div className="space-y-3 pb-4">
-          {!config?.server &&
+          {!aiOnServer(config) &&
             limit("Local requests at once", "local_concurrency", status.settings.local_concurrency)}
           {limit("Cloud requests at once", "cloud_concurrency", status.settings.cloud_concurrency)}
           <details className="border-t border-line pt-3">

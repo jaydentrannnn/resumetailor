@@ -367,6 +367,10 @@ export type OnboardingStepId =
 
 export interface OnboardingState {
   step: OnboardingStepId;
+  /** First start: ask whether the app works on this computer or on a server. */
+  ask_place: boolean;
+  /** "here" once "on this computer" was chosen. */
+  place: "" | "here";
   field: OnboardingField;
   completed: boolean;
   skipped: boolean;
@@ -391,6 +395,7 @@ export function putOnboarding(
     Pick<
       OnboardingState,
       | "step"
+      | "place"
       | "field"
       | "completed"
       | "skipped"

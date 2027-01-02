@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { acceptNotice, getAccount, signOut, type Account } from "../api";
+import { JoinNoticeText } from "../components/JoinNoticeText";
 import { LogoMark } from "../components/LogoMark";
 import { Button } from "../components/ui";
 import { onAppEvent } from "../lib/appEvents";
@@ -60,10 +61,15 @@ export function AccountGate({ children }: { children: ReactNode }) {
     const off = onAppEvent("rt:notice-needed", () =>
       setAccount((old) => old && { ...old, notice_needed: true }),
     );
+    const again = () => setAttempt((n) => n + 1);
+    const moved = onAppEvent("rt:home-server-changed", again);
+    const switched = onAppEvent("rt:profile-changed", again);
     return () => {
       live = false;
       poll.stop();
       off();
+      moved();
+      switched();
     };
   }, [attempt]);
 
@@ -106,7 +112,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
       />
     );
   return (
-    <AccountContext.Provider value={account.server ? account : null}>
+    <AccountContext.Provider value={account.server || account.linked ? account : null}>
       {children}
     </AccountContext.Provider>
   );
@@ -160,20 +166,7 @@ function JoinNotice({ accepted }: { accepted: (next: Account) => void }) {
         <LogoMark /> ResumeTailor
       </p>
       <h1 className="rt-title">Before you join</h1>
-      <div className="space-y-4 text-sm leading-relaxed text-ink-2">
-        <p>
-          The person who invited you runs this server. They can open your resumes and applications.
-          Each time they do, the server records it.
-        </p>
-        <p>
-          The admin page doesn’t show them your email text or passwords. They own the computer, so
-          they could still read anything stored on it.
-        </p>
-        <p>
-          If you leave, the server deletes your keys right away and keeps your work for one year
-          before deleting it. Backups made before then keep everything for about four more weeks.
-        </p>
-      </div>
+      <JoinNoticeText />
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}

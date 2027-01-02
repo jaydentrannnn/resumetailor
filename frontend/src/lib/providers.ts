@@ -1,4 +1,5 @@
 import type { AppConfig, ApplySettings } from "../api";
+import { aiOnServer } from "../state/serverMode";
 
 /** Plain-language descriptions of the model profiles a student chooses between. */
 export interface ProviderInfo {
@@ -100,7 +101,7 @@ export function providersFor(config?: AppConfig | null): ProviderInfo[] {
   const cloud = PROVIDERS.find((p) => p.id === "ollama-cloud")!;
   return PROVIDERS.map((p) =>
     hosted && p.id === "ollama" ? { ...cloud, id: "ollama", name: "Ollama (hosted)" } : p,
-  ).filter((p) => !config.server || (!p.local && p.id !== "vertex_ai"));
+  ).filter((p) => !aiOnServer(config) || (!p.local && p.id !== "vertex_ai"));
 }
 
 export function providerInfo(id: string, config?: AppConfig | null): ProviderInfo | undefined {

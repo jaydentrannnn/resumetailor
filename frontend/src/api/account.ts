@@ -12,6 +12,8 @@ export interface AiStatus {
 
 export interface Account {
   server: boolean;
+  /** This computer's account on the home server it is connected to. */
+  linked: boolean;
   name: string;
   role: Role;
   admin_page: boolean;

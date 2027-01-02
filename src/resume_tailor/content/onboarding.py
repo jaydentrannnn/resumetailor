@@ -40,6 +40,9 @@ _LEGACY_STEPS = {"model": "tools", "basics": "application"}
 
 class OnboardingState(BaseModel):
     step: Step = "field"
+    #: "here" once the first question was answered with "on this computer"; connecting to a
+    #: server needs no answer, the connection is one.
+    place: Literal["", "here"] = ""
     field: Field = ""
     completed: bool = False
     skipped: bool = False

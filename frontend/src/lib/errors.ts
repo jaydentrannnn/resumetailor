@@ -155,7 +155,7 @@ const RULES: Rule[] = [
   },
 ];
 
-const SERVER_CODES = new Set(["paused", "no_account", "access", "notice"]);
+const SERVER_CODES = new Set(["paused", "no_account", "access", "notice", "home_server"]);
 
 /** Plain-language title, explanation and next step for any thrown value or message. */
 export function describe(error: unknown): DescribedError {
@@ -164,7 +164,12 @@ export function describe(error: unknown): DescribedError {
   const code = error instanceof ApiError ? error.code : undefined;
   // A home server already wrote the sentence the person should read.
   if (code && SERVER_CODES.has(code))
-    return { code, title: "Something went wrong", detail: raw, raw };
+    return {
+      code,
+      title: code === "home_server" ? "Your home server didn’t take this" : "Something went wrong",
+      detail: raw,
+      raw,
+    };
   const is413 = error instanceof ApiError && error.status === 413;
   const rule =
     (code && RULES.find((r) => r.code === code)) ||

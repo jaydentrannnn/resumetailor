@@ -15,6 +15,7 @@ import {
   fetchWorkspaces,
   renameWorkspace,
 } from "../api";
+import { emitAppEvent } from "../lib/appEvents";
 
 type WorkspaceStateValue = {
   workspaces: Workspace[];
@@ -83,6 +84,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       const res = await activateWorkspace(id);
       setWorkspaces(res.entries);
+      emitAppEvent("rt:profile-changed");
       // Set last: this is the state change that keys the remount in App.tsx, so it
       // must not fire until the server confirms the switch actually happened.
       setActiveId(res.active_id);

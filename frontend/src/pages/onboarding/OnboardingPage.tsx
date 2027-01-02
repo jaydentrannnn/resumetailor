@@ -23,6 +23,7 @@ import {
   DoneStep,
   FieldStep,
   PersonalStep,
+  PlaceStep,
   ResumeStep,
   SummaryStep,
   ToolsStep,
@@ -67,7 +68,7 @@ export function OnboardingPage() {
   useEffect(() => {
     document.getElementById("step-title")?.focus();
     window.scrollTo({ top: 0 });
-  }, [state?.step]);
+  }, [state?.step, state?.ask_place]);
 
   async function move(save: () => Promise<boolean>, go: () => Promise<unknown>) {
     if (locked.current) return;
@@ -115,6 +116,7 @@ export function OnboardingPage() {
   }
 
   const step = state.step;
+  const asking = state.ask_place;
   const current = stepIndex(step);
   const stage = stageOf(step);
   const inStage = stageSteps(stage);
@@ -220,7 +222,17 @@ export function OnboardingPage() {
           )}
         </nav>
         <div className="min-w-0 pt-6 lg:pl-10 lg:pt-8">
-          {step === "field" && (
+          {asking && (
+            <PlaceStep
+              nav={{
+                ...nav,
+                position: undefined,
+                onBack: undefined,
+                onNext: () => update({ place: "here" }),
+              }}
+            />
+          )}
+          {step === "field" && !asking && (
             <FieldStep nav={nav} saveField={async (field) => !!(await update({ field }))} />
           )}
           {step === "tools" && <ToolsStep nav={nav} />}

@@ -9,7 +9,10 @@ import { useRunState } from "../../state/runState";
 export function AccountCard({ account }: { account: Account }) {
   const ai = account.ai;
   return (
-    <Tile title="Your account" actions={<SignOutButton />}>
+    <Tile
+      title={account.linked ? "Your account on the home server" : "Your account"}
+      actions={account.server && <SignOutButton />}
+    >
       <div className="text-sm">
         <SettingRow label="Name">
           <span className="break-all">{account.name}</span>

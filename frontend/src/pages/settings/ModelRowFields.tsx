@@ -1,5 +1,6 @@
 import type { ModelPlan, ModelSelection } from "../../lib/aiModels";
-import { useServer } from "../../state/serverMode";
+import { useRunState } from "../../state/runState";
+import { aiOnServer } from "../../state/serverMode";
 import { PLAN_OPTIONS } from "../../lib/modelLimits";
 
 type Patch = (fields: Partial<ModelSelection>) => void;
@@ -45,7 +46,7 @@ export function CustomServerFields({
 
 /** How the model is paid for, which sets how many of its requests run at once. */
 export function PlanField({ selection, patch }: { selection: ModelSelection; patch: Patch }) {
-  const server = useServer();
+  const server = aiOnServer(useRunState().config);
   return (
     <label className="block min-w-0 text-sm font-medium">
       Plan

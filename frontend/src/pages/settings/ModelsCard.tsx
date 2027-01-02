@@ -3,6 +3,7 @@ import { fetchModelQueue, type ModelQueueStatus } from "../../api";
 import { Card, Switch } from "../../components/ui";
 import { startAdaptivePoll } from "../../lib/adaptivePoll";
 import { useRunState } from "../../state/runState";
+import { aiOnServer } from "../../state/serverMode";
 import { AiAdvancedSettings } from "./AiAdvancedSettings";
 import { ModelRow } from "./ModelRow";
 import type { RoleModel } from "./useRoleModel";
@@ -67,9 +68,9 @@ export function ModelsCard({
           <ModelRow model={heavy} queue={queue} />
         )}
       </fieldset>
-      {config?.server ? (
+      {aiOnServer(config) ? (
         <p className="mt-2 text-xs text-ink-muted">
-          For Google models, use a Gemini API key. Google sign-in works only in the laptop app.
+          For Google models, use a Gemini API key. Google sign-in works only without a server.
         </p>
       ) : (
         [light, heavy].some((m) => m.selection.provider === "vertex_ai") && (

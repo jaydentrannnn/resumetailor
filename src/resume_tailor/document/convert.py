@@ -197,7 +197,7 @@ def _run_soffice(
     except FileNotFoundError as exc:
         msg = f"LibreOffice binary not found at {config.SOFFICE_BINARY!r}."
         if sys.platform in ("darwin", "win32"):
-            msg += " Add it in Settings > Home server, or set SOFFICE_BINARY."
+            msg += " Add it in Settings > Where it runs, or set SOFFICE_BINARY."
         else:
             msg += " Install libreoffice-writer or set SOFFICE_BINARY."
         raise RuntimeError(msg) from exc

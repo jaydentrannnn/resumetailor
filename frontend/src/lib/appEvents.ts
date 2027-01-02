@@ -12,7 +12,10 @@ export type AppEvent =
   | "rt:template-changed"
   /** Application data refreshed: the Getting started guide's progress may have changed. */
   | "rt:applications-changed"
+  /** Connected to a server, or back on this computer: every page's data comes from elsewhere. */
   | "rt:home-server-changed"
+  /** Another profile is active; only one of them can be connected to a server. */
+  | "rt:profile-changed"
   | "rt:resume-saved";
 
 export function emitAppEvent(name: AppEvent): void {

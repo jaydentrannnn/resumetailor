@@ -1,3 +1,4 @@
+import { useRunState } from "../../state/runState";
 import { useServer } from "../../state/serverMode";
 import { MAIL_OFF, useAccount } from "../../state/accountState";
 import { useSearchParams } from "react-router-dom";
@@ -18,7 +19,7 @@ const TABS = [
   { id: "ai", label: "AI model" },
   { id: "appearance", label: "Appearance" },
   { id: "data", label: "Data & backups" },
-  { id: "home-server", label: "Home server" },
+  { id: "home-server", label: "Where it runs" },
   { id: "browser", label: "Browser extension" },
   { id: "email", label: "Email" },
   { id: "agents", label: "AI agents" },
@@ -49,6 +50,7 @@ export function SettingsPage() {
   const [params, setParams] = useSearchParams();
   const server = useServer();
   const account = useAccount();
+  const { config } = useRunState();
   const requested = tabFor(params.get("tab"));
   const hidden = (id: TabId) => server && (id === "home-server" || id === "browser");
   const tab = hidden(requested) ? "ai" : requested;
@@ -80,7 +82,7 @@ export function SettingsPage() {
             {tab === "home-server" && (
               <>
                 <HomeServerSection />
-                <PdfMakerCard />
+                {!config?.home_server && <PdfMakerCard />}
               </>
             )}
             {tab === "browser" && <BrowserSection />}

@@ -10,6 +10,7 @@ import { Button, Card, Skeleton, SettingRow, Switch } from "../../components/ui"
 import { describe } from "../../lib/errors";
 import { relativeTime } from "../../lib/sources";
 import { useToast } from "../../lib/toast";
+import { useAccount } from "../../state/accountState";
 import { BlockedSenders } from "./BlockedSenders";
 import { EmailAccountForm } from "./EmailAccountForm";
 
@@ -31,6 +32,7 @@ function lastCheck(account: MailAccount): string {
  */
 export function EmailSection() {
   const toast = useToast();
+  const linked = useAccount()?.linked;
   const [account, setAccount] = useState<MailAccount | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
 
@@ -98,7 +100,7 @@ export function EmailSection() {
     <div className="space-y-10">
       <Card
         title="Email account"
-        description="The app reads job email from your mailbox over IMAP and turns it into updates on the Tracker. Read-only: the app never marks, moves or deletes mail."
+        description={`${linked ? "Your home server" : "The app"} reads job email from your mailbox over IMAP and turns it into updates on the Tracker. Read-only: it never marks, moves or deletes mail.${linked ? " It keeps the password you enter here, encrypted." : ""}`}
       >
         <EmailAccountForm
           key={account.host + account.username}

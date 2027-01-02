@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -132,3 +133,32 @@ def test_api_round_trip_and_validation(profile_dir):
         body = c.put("/api/onboarding", json={"apply_done": True, "guide_dismissed": True}).json()
         assert (body["apply_done"], body["guide_dismissed"]) == (True, True)
         assert c.get("/api/onboarding").json()["field"] == "cs"
+
+
+def test_first_start_asks_once_where_the_app_works(profile_dir, monkeypatch):
+    from resume_tailor import workspace
+    from resume_tailor.link import settings as link_settings
+    from resume_tailor.web.routes import onboarding as route
+
+    def asks() -> bool:
+        return route.get_onboarding().ask_place
+
+    monkeypatch.setattr(workspace, "list_workspaces", lambda: [object()])
+    assert asks()
+    monkeypatch.setattr(link_settings, "linked", lambda: True)
+    assert not asks()  # connecting is an answer
+    monkeypatch.setattr(link_settings, "linked", lambda: False)
+    with monkeypatch.context() as patch:
+        patch.setattr(route, "config", SimpleNamespace(is_server=lambda: True))
+        assert not asks()
+    monkeypatch.setattr(workspace, "list_workspaces", lambda: [object(), object()])
+    assert not asks()  # a second profile is not a first start
+    monkeypatch.setattr(workspace, "list_workspaces", lambda: [object()])
+    assert not route.put_onboarding(route.OnboardingUpdate(place="here")).ask_place
+    assert not asks()
+
+
+@pytest.mark.parametrize("done", [{"step": "tools"}, {"completed": True}, {"skipped": True}])
+def test_someone_already_set_up_is_not_asked(profile_dir, done):
+    onboarding.save(**done)
+    assert not TestClient(app).get("/api/onboarding").json()["ask_place"]
