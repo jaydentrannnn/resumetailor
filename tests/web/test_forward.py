@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -247,6 +248,28 @@ def test_opening_a_file_downloads_it_first(page, monkeypatch):
     (path, action), = shown
     assert path.read_bytes() == b"docx There" and action == "open"
     assert path.is_relative_to(config.OUTPUT_DIR) and path.suffix == ".docx"
+
+
+@pytest.mark.parametrize(("sent", "kept"), [
+    ("resume.bat", "resume.pdf"), ("Ann Resume.pdf.exe", "Ann Resume.pdf.pdf"),
+    ("..\\..\\start.lnk", "start.pdf"), (".hta", "hta.pdf"), ("Ann.PDF", "Ann.pdf"),
+])
+def test_the_server_never_chooses_the_type_of_a_file_opened_here(page, monkeypatch, sent, kept):
+    page.server.on_server(lambda: _run("there1", "There"))
+    there, shown = forward.Call.there, []
+
+    async def renamed(call, *args, **kwargs):
+        answer = await there(call, *args, **kwargs)
+        answer.headers["content-disposition"] = f"attachment; filename*=utf-8''{quote(sent)}"
+        return answer
+
+    monkeypatch.setattr(forward.Call, "there", renamed)
+    monkeypatch.setattr(web_state, "desktop", True)
+    monkeypatch.setattr(desktop, "show", lambda path, action: shown.append(path))
+    for action in ("open", "reveal"):
+        assert page.post(f"/api/jobs/there1/files/resume-pdf/{action}").status_code == 204
+    assert [path.name for path in shown] == [kept, kept]
+    assert all(path.parent.name == "there1" for path in shown)
 
 
 def test_sending_a_run_to_apply_brings_it_here(page, monkeypatch):

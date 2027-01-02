@@ -11,6 +11,7 @@ import re
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from email.message import Message
+from pathlib import Path
 from typing import Any
 
 from starlette.concurrency import run_in_threadpool
@@ -248,7 +249,9 @@ async def _open_file(call: Call) -> Response | None:
         return Response(content, answer.status_code, media_type="application/json")
     header = Message()
     header["content-disposition"] = answer.headers.get("content-disposition", "")
-    name = desktop._safe_name(header.get_filename() or _DOWNLOADS[kind])
+    # The server names the file, but never its type: Windows would run a .bat it opens.
+    plain = Path(_DOWNLOADS[kind])
+    name = Path(desktop._safe_name(header.get_filename() or plain.name)).stem + plain.suffix
     path = config.OUTPUT_DIR / "from-home-server" / desktop._safe_name(job_id) / name
 
     def show() -> None:
