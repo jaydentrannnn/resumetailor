@@ -24,7 +24,15 @@ services:
     # A sign-in link carries its token in the address, so requests are not logged.
     command: [uvicorn, "resume_tailor.web.app:app", --host, 0.0.0.0, --port, "8080", --no-access-log]
     healthcheck:
-      test: ["CMD", "curl", "--max-time", "4", "-fsS", "http://127.0.0.1:8080/api/health"]
+      # The private listener must be healthy. The public one must refuse unsigned requests.
+      test:
+        - CMD-SHELL
+        - |
+          curl --max-time 2 -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1
+          if [ -n "$$RESUME_TAILOR_PUBLIC_PORT" ]; then
+            code=$$(curl --max-time 2 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/)
+            [ "$$code" = 401 ] || [ "$$code" = 403 ] || exit 1
+          fi
       interval: 10s
       timeout: 5s
       start_period: 20s

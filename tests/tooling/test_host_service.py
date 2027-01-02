@@ -37,6 +37,7 @@ class HostService(unittest.TestCase):
                 text = file.read_text().replace("/srv/resumetailor", str(self.root))
                 text = text.replace("/etc/systemd/system/", str(self.base) + "/")
                 text = text.replace("(( EUID == 0 ))", "true")
+                text = text.replace("[[ -t 1 ]]", "true")
                 file.write_text(text)
         spec = importlib.util.spec_from_file_location("rt_host", self.deploy / "host.py")
         self.host = importlib.util.module_from_spec(spec)
@@ -72,10 +73,10 @@ esac
 """)
             stub.chmod(0o755)
 
-    def run_script(self, script, *args, expected=0, **env):
+    def run_script(self, script, *args, expected=0, stdin="", **env):
         cmd = ["python3", "-I"] if script.endswith(".py") else ["bash"]
         result = subprocess.run([*cmd, self.deploy / script, *args], env=self.env | env,
-                                text=True, capture_output=True, timeout=15)
+                                text=True, input=stdin, capture_output=True, timeout=15)
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result
 
@@ -165,6 +166,37 @@ esac
         self.assertIn("systemctl daemon-reload", self.log.read_text())
         for unit in ("host.path", "host.timer", "backup.timer"):
             self.assertIn("resumetailor-" + unit, self.log.read_text())
+
+    def test_public_setup_and_rotation(self):
+        address = self.app / "address"
+        address.write_text("RESUME_TAILOR_ALLOWED_HOSTS=test.net.ts.net\n")
+        tunnel = self.app / "tunnel"
+        self.run_script("accounts.sh", "code", "Guest", "--public", expected=1)
+        inputs = "our-team\naud\nclient.access\npass-secret\ntunnel-key==\n"
+        result = self.run_script("public.sh", "resume.example.com", stdin=inputs)
+        self.assertEqual(tunnel.read_text(), "TUNNEL_TOKEN=tunnel-key==\n")
+        self.assertIn("test.net.ts.net,resume.example.com", address.read_text())
+        self.assertIn("RESUME_TAILOR_PUBLIC_PORT=8081", address.read_text())
+        self.assertIn("RESUME_TAILOR_ACCESS_CLIENT_SECRET=pass-secret", address.read_text())
+        self.assertNotIn("tunnel-key", address.read_text())
+        for path in (address, tunnel):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.run_script("public.sh", "new.example.com", stdin=inputs.replace("pass-", "new-"))
+        self.assertIn("new-secret", address.read_text())
+        self.assertNotIn("resume.example.com", address.read_text())
+        self.run_script("public.sh", "new.example.com", stdin=inputs.replace("aud", "$(id)"),
+                        expected=1)
+        self.assertIn("new-secret", address.read_text())
+        for action in ("link", "code"):
+            self.run_script("accounts.sh", action, "Guest")
+            self.run_script("accounts.sh", action, "Guest", "--public")
+        calls = self.log.read_text()
+        self.assertIn("--profile public", calls)
+        for action in ("link", "code"):
+            for name in ("test.net.ts.net", "new.example.com"):
+                self.assertIn(f"{action} Guest https://{name}", calls)
+        for secret in ("pass-secret", "tunnel-key", "new-secret"):
+            self.assertNotIn(secret, calls + result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

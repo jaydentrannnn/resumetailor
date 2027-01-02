@@ -19,7 +19,12 @@ print("RESUME_TAILOR_SECRET_KEY=" + base64.urlsafe_b64encode(secrets.token_bytes
 ' > "$tmp/secrets"
     mv -T "$tmp" "$app"
 fi
-printf 'RESUME_TAILOR_ALLOWED_HOSTS=%s\n' "$1" > "$app/address"
+if [[ -f $app/tunnel ]]; then
+    check_host "$(public_name)"
+    sed -i "s/^RESUME_TAILOR_ALLOWED_HOSTS=[^,]*/RESUME_TAILOR_ALLOWED_HOSTS=$1/" "$app/address"
+else
+    printf 'RESUME_TAILOR_ALLOWED_HOSTS=%s\n' "$1" > "$app/address"
+fi
 start_app
 echo "The app is running. Accounts on it:"
 accounts list

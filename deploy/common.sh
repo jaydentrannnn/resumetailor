@@ -32,6 +32,15 @@ lock_server() {
 # Without these rules the app could reach the home network.
 check_firewall() {
     nft list table inet resumetailor >/dev/null || die "Install the firewall first."
+    nft list table bridge resumetailor >/dev/null || die "Install the tunnel firewall first."
+}
+
+private_name() {
+    sed -n 's/^RESUME_TAILOR_ALLOWED_HOSTS=\([^,]*\).*/\1/p' "$app/address"
+}
+
+public_name() {
+    sed -n 's/^RESUME_TAILOR_ALLOWED_HOSTS=[^,]*,//p' "$app/address"
 }
 
 compose() {

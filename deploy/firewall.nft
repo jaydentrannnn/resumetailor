@@ -13,10 +13,25 @@ table inet resumetailor {
         type filter hook forward priority -10; policy accept;
         iifname "rt-server" ct state established,related accept
         iifname "rt-server" meta nfproto ipv6 counter drop
+        # With br_netfilter, bridge traffic goes through this chain too.
+        iifname "rt-server" oifname "rt-server" tcp dport 8081 accept
         iifname "rt-server" ip daddr {
             0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8,
             169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16,
             198.18.0.0/15, 224.0.0.0/4, 240.0.0.0/4
         } counter drop
+    }
+}
+
+# Docker peers can also talk directly at layer 2, without IP forwarding.
+table bridge resumetailor
+flush table bridge resumetailor
+table bridge resumetailor {
+    chain peers {
+        type filter hook forward priority -10; policy accept;
+        meta ibrname "rt-server" ether type arp accept
+        meta ibrname "rt-server" ct state established,related accept
+        meta ibrname "rt-server" ether type ip tcp dport 8081 accept
+        meta ibrname "rt-server" counter drop
     }
 }
