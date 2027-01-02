@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from resume_tailor import config
+from resume_tailor.accounts import permissions
 from resume_tailor.apply.funnel import mail_imap, mail_inbox, mail_store, mail_sync
 from resume_tailor.infra import secret_store
 
@@ -144,6 +145,7 @@ def delete_account() -> AccountView:
 @router.post("/api/mail/account/test", response_model=TestResult)
 def test_account(body: TestRequest) -> TestResult:
     """Log in once and count the folders, with the form's values or the saved ones."""
+    permissions.check("mail")
     saved = mail_sync.load().imap
     host = body.host or (saved.host if saved else "")
     username = body.username or (saved.username if saved else "")
@@ -177,6 +179,7 @@ def check_now() -> AccountView:
 
     if link_settings.linked():
         raise HTTPException(409, "Check your email on your home server.")
+    permissions.check("mail")
     if mail_sync.load().imap is None:
         raise HTTPException(status_code=409, detail="Set up the email account first.")
     if mail_sync.running():

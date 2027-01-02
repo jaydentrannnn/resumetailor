@@ -22,7 +22,7 @@ import uuid
 from collections import Counter
 
 from resume_tailor import config
-from resume_tailor.accounts import permissions
+from resume_tailor.accounts import permissions, storage
 from resume_tailor.accounts import store as accounts
 from resume_tailor.content import data, industries
 from resume_tailor.infra import housekeeping, logs, model_queue
@@ -94,8 +94,10 @@ class JobQueue:
         """Enqueue a run. Returns `(job, 1-based queue position)`.
 
         A ``user`` job waits ahead of every ``background`` one (the nightly run's); a
-        running job is never interrupted for it.
+        running job is never interrupted for it. Raises `NotAllowed` when this person's
+        storage is full.
         """
+        storage.check()
         job_id = uuid.uuid4().hex[:12]
         workspace_id = config.active_workspace_id()
         guidance = job_routing.tailoring_guidance(settings, workspace_id)

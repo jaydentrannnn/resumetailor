@@ -23,10 +23,11 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from resume_tailor import accounts, config, workspace
-from resume_tailor.accounts import fence
+from resume_tailor.accounts import fence, permissions, spending, storage
 from resume_tailor.apply.funnel import daily as apply_daily
 from resume_tailor.apply.funnel import daily_progress, mail_sync
 from resume_tailor.apply.funnel import operations as apply_operations
@@ -195,6 +196,8 @@ async def lifespan(app: FastAPI):
     else:
         _open_desktop()
     only_server = server_lock.claim()
+    if only_server and config.is_server():
+        spending.close_unfinished()
     if not only_server:
         _log.warning("another ResumeTailor is running on this data; its work is left to it")
     accounts.each_person(partial(_start_up, only_server), "start-up")
@@ -262,7 +265,8 @@ class _RequestSizeLimitMiddleware:
     touches the body at all — only the header.
 
     A request with no `Content-Length` (chunked transfer-encoding) isn't covered by
-    this cheap check; acceptable for a local single-user tool.
+    this cheap check; acceptable for a local single-user tool. A server cuts one off at the
+    limit, and refuses an upload its person has no room for (`accounts.storage`).
     """
 
     #: Shared with `template_ops._MAX_UPLOAD_BYTES` (the per-file cap checked again,
@@ -309,7 +313,27 @@ class _RequestSizeLimitMiddleware:
                     )
                     await response(scope, receive, send)
                     return
+        if config.is_server() and scope.get("method") not in ("GET", "HEAD"):
+            if raw_length is None:
+                receive = self._counted(receive)
+            if headers.get(b"content-type", b"").startswith(b"multipart/"):
+                try:
+                    await run_in_threadpool(storage.check, int(raw_length or 0))
+                except permissions.NotAllowed as exc:
+                    await _not_allowed(None, exc)(scope, receive, send)
+                    return
         await self.app(scope, receive, send)
+
+    def _counted(self, receive: Any) -> Any:
+        """``receive`` that hangs up on a body larger than the limit."""
+        seen = 0
+
+        async def _receive() -> Any:
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            return message if seen <= self._MAX_BYTES else {"type": "http.disconnect"}
+        return _receive
 
 
 class _NoStoreApiMiddleware:
@@ -347,6 +371,12 @@ class _NoStoreApiMiddleware:
             await send(message)
 
         await self.app(scope, receive, _send)
+
+
+
+@app.exception_handler(permissions.NotAllowed)
+def _not_allowed(_request: Any, exc: Exception) -> JSONResponse:
+    return JSONResponse({"error": "not_allowed", "detail": str(exc)}, status_code=403)
 
 
 app.add_middleware(_RequestSizeLimitMiddleware)

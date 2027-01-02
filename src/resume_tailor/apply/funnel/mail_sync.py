@@ -25,6 +25,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from resume_tailor import config
+from resume_tailor.accounts import permissions
 from resume_tailor.infra import atomic, secret_store
 from resume_tailor.infra.per_person import PersonLock
 from resume_tailor.link import settings as link_settings
@@ -124,6 +125,7 @@ def password() -> str:
 
 
 def set_password(value: str) -> None:
+    permissions.check("mail")
     secret_store.set(_secret_name(), value)
 
 
@@ -191,7 +193,9 @@ def run() -> mail_inbox.IngestResult | None:
 
     Raises:
         AlreadyRunning: A check is under way.
+        NotAllowed: On a server, the owner has not turned it on for this person.
     """
+    permissions.check("mail")
     if not _RUN_LOCK.acquire(blocking=False):
         raise AlreadyRunning("A mail check is already running")
     try:
@@ -250,6 +254,7 @@ def _run() -> mail_inbox.IngestResult | None:
 
 def _connected() -> tuple[mail_imap.MailAccount, str, dict]:
     """The account, its password and what the live reads need from the profile."""
+    permissions.check("mail")
     settings, secret = load(), password()
     if settings.imap is None or not secret:
         raise mail_imap.MailAuthError("Set up the email account first (Settings > Email).")
@@ -275,7 +280,13 @@ def open_mail(listed_id: str) -> mail_imap.OpenedMail:
 
 
 def tick(now: datetime | None = None) -> None:
-    """One scheduler wake-up: start a check when one is due and none is running."""
+    """One scheduler wake-up: start a check when one is due and none is running.
+
+    A server calls this for one person after another in one thread, so their checks never
+    run together and a mailbox that fails or hangs (`mail_imap`) only delays the next."""
+    allowed = permissions.current()
+    if allowed is not None and not allowed.mail:
+        return
     if link_settings.linked() or running() or not due(now or datetime.now(UTC), load()):
         return
     with contextlib.suppress(AlreadyRunning):  # Another check started first.

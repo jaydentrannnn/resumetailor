@@ -27,6 +27,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 from resume_tailor import config, workspace
+from resume_tailor.accounts import storage
 from resume_tailor.content import stored_paths
 from resume_tailor.storage import db
 
@@ -40,6 +41,7 @@ _QUEUE_FOLDER = "tailor_queue"
 _ROOTS = ("DATA_DIR", "TEMPLATES_DIR", "OUTPUT_DIR")
 MAX_IMPORT_BYTES = 2 * 1024**3
 MAX_IMPORT_FILES = 50_000
+_MAX_MANIFEST_BYTES = 1024 * 1024
 
 
 class TransferError(RuntimeError):
@@ -181,6 +183,8 @@ def read_manifest(source: bytes | BinaryIO | io.BytesIO | Path | str) -> dict:
             file_obj.seek(0)
         with zipfile.ZipFile(file_obj) as archive:
             try:
+                if archive.getinfo("manifest.json").file_size > _MAX_MANIFEST_BYTES:
+                    raise TransferError("This zip was not made by ResumeTailor's Export.")
                 manifest_raw = archive.read("manifest.json")
             except KeyError as exc:
                 raise TransferError(
@@ -232,8 +236,10 @@ def import_zip(
             ]
             if len(members) > MAX_IMPORT_FILES:
                 raise TransferError("This export has too many files to import.")
-            if sum(m.file_size for m in members) > MAX_IMPORT_BYTES:
+            size = sum(m.file_size for m in members)
+            if size > MAX_IMPORT_BYTES:
                 raise TransferError("This export is larger than 2 GB and cannot be imported.")
+            storage.check(size)
             planned: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
             for member in members:
                 safe = _safe_member(member.filename)

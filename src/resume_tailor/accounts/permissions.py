@@ -72,6 +72,19 @@ def current() -> Permissions | None:
     return of(config.current_person()) if config.is_server() else None
 
 
+_WORDS = {
+    "mail": "Reading email is not turned on for this account.",
+    "job_search": "Finding jobs is not turned on for this account.",
+}
+
+
+def check(what: Literal["mail", "job_search"]) -> None:
+    """Raise `NotAllowed` unless the person this work is for may use ``what``."""
+    allowed = current()
+    if allowed is not None and not getattr(allowed, what):
+        raise NotAllowed(f"{_WORDS[what]} Ask whoever runs the server.")
+
+
 def save(person_id: str, permissions: Permissions) -> None:
     from resume_tailor.accounts import ai_access
 

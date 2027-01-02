@@ -29,14 +29,18 @@ import imaplib
 import json
 import logging
 import re
+import socket
 import ssl
+import time
 from collections.abc import Iterable, Iterator
 from datetime import date
 from email.message import EmailMessage
 
 from pydantic import BaseModel, Field
 
+from resume_tailor import config
 from resume_tailor.apply.discovery import fetch_jd, identity
+from resume_tailor.infra import polite_fetch
 from resume_tailor.pipeline import posting_guard
 
 from . import mail_inbox, mail_signals
@@ -54,6 +58,8 @@ READ_CHARS = 8000
 _STUB_CHARS = 200
 _BATCH = 200
 _STARTTLS_PORT = 143
+#: On a server, the longest one check may keep the others waiting.
+_MAX_SECONDS = 30 * 60
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _HEADERS = "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])"
@@ -126,17 +132,45 @@ class OpenedMail(HeaderMail):
     body: str = ""
 
 
+def _public_socket(host: str, port: int, timeout: float | None) -> socket.socket:
+    """Connect to the address that was checked, so the name cannot change in between."""
+    try:
+        address = polite_fetch.public_addresses(host, port)[0]
+    except polite_fetch.FetchError as exc:
+        raise OSError(str(exc)) from exc
+    return socket.create_connection((address, port), timeout)
+
+
+class _PublicImap(imaplib.IMAP4):
+    """For a server: people type the mail server's name, and it must not be one inside the
+    server's own network."""
+
+    def _create_socket(self, timeout: float | None) -> socket.socket:
+        return _public_socket(self.host, self.port, timeout)
+
+
+class _PublicImapTls(imaplib.IMAP4_SSL):
+    def _create_socket(self, timeout: float | None) -> socket.socket:
+        return self.ssl_context.wrap_socket(
+            _public_socket(self.host, self.port, timeout), server_hostname=self.host
+        )
+
+
 class _Box:
     """The only IMAP calls the reader makes: none of them can change the mailbox."""
 
     def __init__(self, account: MailAccount) -> None:
         context = ssl.create_default_context()
+        server = config.is_server()
+        self._until = time.monotonic() + _MAX_SECONDS if server else float("inf")
         if account.port == _STARTTLS_PORT:
-            self._imap = imaplib.IMAP4(account.host, account.port, timeout=TIMEOUT_SECONDS)
+            plain = _PublicImap if server else imaplib.IMAP4
+            self._imap = plain(account.host, account.port, timeout=TIMEOUT_SECONDS)
             self._imap.starttls(ssl_context=context)
         else:
-            self._imap = imaplib.IMAP4_SSL(account.host, account.port, ssl_context=context,
-                                           timeout=TIMEOUT_SECONDS)
+            tls = _PublicImapTls if server else imaplib.IMAP4_SSL
+            self._imap = tls(account.host, account.port, ssl_context=context,
+                             timeout=TIMEOUT_SECONDS)
 
     def login(self, username: str, password: str) -> None:
         self._imap.login(username, password)
@@ -147,6 +181,7 @@ class _Box:
 
     def examine(self, name: bytes) -> bytes:
         """Open ``name`` read-only; returns its UIDVALIDITY (b"" when not given)."""
+        self._check_time()
         status, _ = self._imap.select(_quote(name), readonly=True)
         if status != "OK":
             return b""
@@ -164,11 +199,16 @@ class _Box:
         """``(uid, bytes)`` per message; ``spec`` is always a ``BODY.PEEK`` read."""
         if "BODY.PEEK" not in spec:
             raise ValueError("Only BODY.PEEK reads are allowed")
+        self._check_time()
         status, data = self._imap.uid("FETCH", b",".join(uids).decode(), spec)
         if status != "OK":
             return []
         return [(uid.group(1), item[1]) for item in data or []
                 if isinstance(item, tuple) and (uid := _UID.search(item[0]))]
+
+    def _check_time(self) -> None:
+        if time.monotonic() > self._until:
+            raise TimeoutError("The mailbox took too long.")
 
     def logout(self) -> None:
         with contextlib.suppress(imaplib.IMAP4.error, OSError):  # Already gone.

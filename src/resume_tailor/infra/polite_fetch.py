@@ -72,7 +72,7 @@ def _public(address: str) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
-def _public_addresses(host: str, port: int) -> list[str]:
+def public_addresses(host: str, port: int) -> list[str]:
     """The addresses ``host`` resolves to, all public, or a `FetchError`."""
     try:
         addresses = _resolve(host, port)
@@ -92,7 +92,7 @@ def _checked(url: str | httpx.URL) -> httpx.URL:
         raise FetchError("Only http and https web addresses can be read.")
     if parsed.userinfo:
         raise FetchError("Web addresses with a user name or password are not read.")
-    _public_addresses(parsed.host, parsed.port or (443 if parsed.scheme == "https" else 80))
+    public_addresses(parsed.host, parsed.port or (443 if parsed.scheme == "https" else 80))
     return parsed
 
 
@@ -103,7 +103,7 @@ class _GuardedBackend(httpcore.SyncBackend):
                     local_address: str | None = None,
                     socket_options: Any = None) -> httpcore.NetworkStream:
         try:
-            address = _public_addresses(host, port)[0]
+            address = public_addresses(host, port)[0]
         except FetchError as exc:
             raise httpcore.ConnectError(str(exc)) from exc
         # TLS still verifies the certificate against ``host``: httpcore passes the
