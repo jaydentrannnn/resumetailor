@@ -3,10 +3,12 @@
 import socket
 import struct
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 SOCKET = "/run/office/convert.sock"
 TIMEOUT = 45
+#: How long a caller waits for a service that Docker is starting again.
+RESTART = 20
 MAX_INPUT = 16 << 20
 MAX_OUTPUT = 32 << 20
 MAX_ERROR = 512
@@ -56,14 +58,20 @@ def request(address: str, kind: int, data: bytes) -> bytes:
         raise RuntimeError("Unsupported or empty office file, or larger than 16 MiB.")
     if not hasattr(socket, "AF_UNIX"):
         raise RuntimeError("LibreOffice service unavailable. Unix sockets are required.")
-    try:
-        with socket.socket(socket.AF_UNIX) as conn:
-            conn.settimeout(5)
-            conn.connect(address)
-            send(conn, kind, data)
-            code, result = receive(conn, reply=True, timeout=2 * TIMEOUT + 10)
-    except OSError as exc:
-        raise RuntimeError(f"LibreOffice service unavailable ({exc}).") from exc
+    until = monotonic() + RESTART
+    while True:
+        try:
+            with socket.socket(socket.AF_UNIX) as conn:
+                conn.settimeout(5)
+                conn.connect(address)
+                send(conn, kind, data)
+                code, result = receive(conn, reply=True, timeout=2 * TIMEOUT + 10)
+            break
+        except OSError as exc:
+            gone = isinstance(exc, (ConnectionError, FileNotFoundError))
+            if not gone or monotonic() >= until:
+                raise RuntimeError(f"LibreOffice service unavailable ({exc}).") from exc
+            sleep(0.5)
     if code == ERROR:
         raise RuntimeError(result.decode("utf-8", "replace"))
     if not result.startswith(b"%PDF-" if kind == PDF else b"PK\x03\x04"):

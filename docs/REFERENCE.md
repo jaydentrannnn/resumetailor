@@ -248,8 +248,14 @@ container serve several people, each with an account (`accounts/`).
 - **Keys** come from the person's own encrypted file, never from the server's environment.
 - **Uploaded files:** a template runs no code (`render._fill`, also on a desktop). Before
   LibreOffice opens a Word file on a server, `document/safe_docx.py` removes every pointer to
-  another file. Old formats (.doc, .odt, .rtf) are refused there. A path read from saved data
-  is used only inside the person's folders (`store_models.StoredPath`, `config.own_path`).
+  another file. A path read from saved data is used only inside the person's folders
+  (`store_models.StoredPath`, `config.own_path`).
+- **LibreOffice runs in a container of its own** (`office/`, the `office` service): no network,
+  nobody's folder, one file in and one file out over a Unix socket. It is replaced after a
+  crash, 45 seconds without an answer, or 100 documents. Old formats (.doc, .odt, .rtf) are
+  opened only there, and refused when `RESUME_TAILOR_OFFICE_SOCKET` is not set.
+- **Tune page fit** is a background job on every copy (`web/template_calibration.py`):
+  Cloudflare cuts a request off after about 100 seconds.
 - **Two checks under all that:** `accounts/fence.py` refuses any file under the storage
   folders that is not the current person's, and the container sees no other folders.
 - **Not on a server:** extension pairing, desktop windows, Google sign-in, the API pages, and

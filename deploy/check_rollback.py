@@ -57,6 +57,6 @@ if __name__ == "__main__":
     from resume_tailor.accounts import store
     from resume_tailor.storage import db
 
-    if not find_spec("resume_tailor.web.serve"):
-        sys.exit("The previous image cannot serve these ports.")
+    if not (find_spec("resume_tailor.web.serve") and find_spec("resume_tailor.office")):
+        sys.exit("The previous image cannot run what compose.yaml starts.")
     check_data(Path("/check"), len(store._MIGRATIONS), db.SCHEMA_VERSION)

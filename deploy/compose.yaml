@@ -73,6 +73,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
     networks: [private]
+  # LibreOffice opens files people uploaded, so it has no network and nobody's folder.
   office:
     image: resumetailor-server:current
     pull_policy: never
@@ -84,6 +85,12 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 1g
+    pids_limit: 200
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=512m,mode=1777
     volumes:
