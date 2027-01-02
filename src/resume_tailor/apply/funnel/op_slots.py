@@ -7,6 +7,8 @@ batches waiting for a slot: the next slot goes to the batch holding the fewest, 
 the one that has waited longest. A batch with nothing left to do stops asking, so the
 others take its share and no slot sits idle (2026-10-23).
 
+On a server each person has their own slots: `web.jobs` shares the computer between them.
+
 One fill per Workday site (`fill_hosts`) holds across batches too: `WORKDAY_BUSY` is the
 set of sites being filled right now, guarded by `SITE_LOCK`.
 """
@@ -17,6 +19,8 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Literal
+
+from resume_tailor.infra.per_person import PersonDict
 
 Kind = Literal["prepare", "fill"]
 
@@ -81,7 +85,9 @@ class SlotPool:
         )
 
 
-_POOLS: dict[str, SlotPool] = {"prepare": SlotPool(), "fill": SlotPool()}
+_POOLS: PersonDict[str, SlotPool] = PersonDict(
+    lambda: {"prepare": SlotPool(), "fill": SlotPool()}
+)
 
 
 def pool(kind: Kind) -> SlotPool:

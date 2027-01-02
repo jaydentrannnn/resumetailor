@@ -5,6 +5,8 @@ routing, vocabulary, and writing style. PDF conversion is serialized in convert.
 
 A server has one queue for everyone. A job carries its person, runs as them, and nobody
 else can see, cancel or wait on it: every lookup here answers for the current person only.
+The next job there is the one of the person with the fewest running, then of whoever was
+last given a turn longest ago, within each person's and the server's limits (`_next`).
 
 Each job writes into `output/jobs/<job_id>/` so successive runs never overwrite each
 other's `.docx` / `.pdf`. JD and score caches stay in the shared `config.CACHE_DIR`.
@@ -17,8 +19,11 @@ import shutil
 import threading
 import traceback
 import uuid
+from collections import Counter
 
 from resume_tailor import config
+from resume_tailor.accounts import permissions
+from resume_tailor.accounts import store as accounts
 from resume_tailor.content import data, industries
 from resume_tailor.infra import housekeeping, logs, model_queue
 from resume_tailor.pipeline import runs
@@ -73,7 +78,10 @@ class JobQueue:
         self._idle = threading.Condition(self._lock)
         self._active = 0
         self._worker: threading.Thread | None = None
-        self._order: list[str] = []  # job ids still waiting, in the order they will run
+        self._order: list[str] = []  # job ids still waiting, oldest first within a priority
+        #: On a server: each person's running jobs, and the number of their latest turn.
+        self._running: Counter[str | None] = Counter()
+        self._turns: dict[str | None, int] = {}
         self._stopping = threading.Event()
 
     def submit(
@@ -239,7 +247,7 @@ class JobQueue:
         with self._lock:
             if self.get(job_id) is None or job_id not in self._order:
                 return 0
-            return self._order.index(job_id) + 1
+            return [jid for jid in self._order if _mine(self._jobs[jid])].index(job_id) + 1
 
     def busy(self) -> bool:
         """True when any job is queued or running (template must not swap mid-run)."""
@@ -321,10 +329,9 @@ class JobQueue:
         """Dispatch waiting jobs when their requested concurrency has room."""
         while True:
             with self._idle:
-                while not self._can_start():
+                while (job_id := self._next()) is None:
                     self._idle.wait()
-                job = self._jobs[self._order.pop(0)]
-                self._active += 1
+                job = self._take(job_id)
                 job.status = "running"
                 job.emit(
                     ProgressEvent(stage="start", message="Starting tailoring run", detail={})
@@ -334,11 +341,54 @@ class JobQueue:
                 args=(job,), name=f"job-{job.job_id}", daemon=True,
             ).start()
 
-    def _can_start(self) -> bool:
-        """Whether the first waiting job may start now. Caller holds the lock."""
+    def _take(self, job_id: str) -> job_types.Job:
+        """Give a waiting job its slot. Caller holds the lock."""
+        self._order.remove(job_id)
+        job = self._jobs[job_id]
+        self._active += 1
+        self._running[job.person] += 1
+        self._turns[job.person] = max(self._turns.values(), default=0) + 1
+        return job
+
+    def _release(self, job: job_types.Job) -> None:
+        with self._idle:
+            self._active -= 1
+            self._running[job.person] -= 1
+            self._idle.notify_all()
+
+    def _next(self) -> str | None:
+        """The waiting job to start now, or None. Caller holds the lock."""
         if not self._order or self._stopping.is_set():
-            return False
-        return self._active < self._jobs[self._order[0]].settings.max_concurrent_jobs
+            return None
+        if config.is_server():
+            return self._next_in_turn()
+        first = self._jobs[self._order[0]]
+        return first.job_id if self._active < first.settings.max_concurrent_jobs else None
+
+    def _next_in_turn(self) -> str | None:
+        """Somebody waiting for their own click comes before anyone's nightly job. Then the
+        fewest running, then the longest since their last turn. A paused person's jobs wait."""
+        if self._active >= permissions.server().jobs_at_once:
+            return None
+        active = {person.id for person in accounts.people() if person.active}
+        first: dict[str | None, job_types.Job] = {}
+        for job_id in self._order:
+            first.setdefault(self._jobs[job_id].person, self._jobs[job_id])
+        ready = [
+            job for person, job in first.items()
+            if person in active
+            and self._running[person] < permissions.of(person).jobs_at_once
+        ]
+        if not ready:
+            return None
+        return min(ready, key=lambda job: (
+            job.priority != "user", self._running[job.person], self._turns.get(job.person, 0),
+        )).job_id
+
+    def look_again(self) -> None:
+        """A limit changed or somebody was resumed: see whether a waiting job may start."""
+        with self._idle:
+            self._idle.notify_all()
 
     def _run_job(self, job: job_types.Job) -> None:
         """Finish one dispatched job, as the person who asked for it, and release its
@@ -393,9 +443,7 @@ class JobQueue:
             with config.use_context(_context(job)):
                 housekeeping.run()
         finally:
-            with self._idle:
-                self._active -= 1
-                self._idle.notify_all()
+            self._release(job)
 
     def _execute(self, job: job_types.Job) -> None:
         """Run one job in its workspace context."""
