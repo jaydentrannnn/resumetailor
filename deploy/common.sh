@@ -21,8 +21,12 @@ check_host() {
 lock_server() {
     (( EUID == 0 )) || die "Run with sudo."
     install -d -m 700 "$root"
-    exec 9>"$root/lock"
-    flock -n 9 || die "Another server script is running."
+    # The service holds this lock through git pull, the script and the final report.
+    if [[ -z ${RT_LOCK_FD:-} ]]; then
+        exec 9>"$root/lock"
+        RT_LOCK_FD=9
+    fi
+    flock -n "$RT_LOCK_FD" || die "Another server script is running."
 }
 
 # Without these rules the app could reach the home network.
@@ -31,7 +35,9 @@ check_firewall() {
 }
 
 compose() {
-    docker compose -f "$deploy/compose.yaml" "$@"
+    local args=(-f "$deploy/compose.yaml" -f "$deploy/compose.override.yaml")
+    if [[ -f $app/tunnel ]]; then args+=(--profile public); fi
+    docker compose "${args[@]}" "$@"
 }
 
 different_previous() {
@@ -67,14 +73,16 @@ from pathlib import Path
 copy = Path(sys.argv[1])
 if not (copy / "secrets").is_file():
     raise SystemExit("The copy has no secrets file.")
+for path in copy.rglob("*"):
+    # SQLite also opens side files (-wal, -shm and -journal) by name.
+    if path.is_symlink() or not (path.is_dir() or path.is_file()):
+        raise SystemExit("The copy contains links or special files.")
 for path in copy.rglob("*.db"):
-    if path.is_symlink():
-        continue
     with closing(sqlite3.connect(path)) as db:
         if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
             raise SystemExit("Could not checkpoint the backup.")
         if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise SystemExit("Database check failed.")
-    print("Checked", path.relative_to(copy))
+    print("Checked", ascii(str(path.relative_to(copy))))
 PY
 }

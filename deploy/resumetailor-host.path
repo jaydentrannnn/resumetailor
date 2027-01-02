@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch the ResumeTailor request folder
+Requires=docker.service
+After=docker.service
+
+[Path]
+PathChanged=/srv/resumetailor/inbox/requests
+
+[Install]
+WantedBy=multi-user.target

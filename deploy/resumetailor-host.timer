@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the ResumeTailor server report
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=3min
+
+[Install]
+WantedBy=timers.target

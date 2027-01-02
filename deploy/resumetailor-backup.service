@@ -2,7 +2,8 @@
 Description=Back up ResumeTailor
 Requires=docker.service
 After=docker.service
-RequiresMountsFor=/mnt/rt-backup
+Wants=mnt-rt\x2dbackup.mount
+After=mnt-rt\x2dbackup.mount
 
 [Service]
 Type=oneshot

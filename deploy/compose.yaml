@@ -1,4 +1,4 @@
-# The home server: one app, run by the scripts beside this file.
+# Base app. The scripts always include compose.override.yaml for the host integration.
 name: resumetailor-server
 services:
   app:
@@ -24,7 +24,7 @@ services:
     # A sign-in link carries its token in the address, so requests are not logged.
     command: [uvicorn, "resume_tailor.web.app:app", --host, 0.0.0.0, --port, "8080", --no-access-log]
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      test: ["CMD", "curl", "--max-time", "4", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 10s
       timeout: 5s
       start_period: 20s

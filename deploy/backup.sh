@@ -5,12 +5,20 @@ source "$(dirname "$0")/common.sh"
 # every database's WAL. Verify the copy and encrypt it after the app is running again.
 backup_app() (
     set -e
+    local stage="" paused="" id
+    finish_backup() {
+        local result=$?
+        if [[ -n $paused ]]; then docker unpause "$paused" || result=1; fi
+        if [[ -n $stage ]]; then rm -rf -- "$stage" || result=1; fi
+        python3 -I "$deploy/host.py" backup-result "$result"
+        exit "$result"
+    }
+    trap finish_backup EXIT
+    mountpoint -q /mnt/rt-backup || die "The backup disk is missing."
     restic cat config >/dev/null
-    local stage paused="" id
     # A power cut can leave an unencrypted copy behind. The lock makes it ours to remove.
     rm -rf -- "$root"/backup.??????
     stage=$(mktemp -d "$root/backup.XXXXXX")
-    trap 'if [[ -n $paused ]]; then docker unpause "$paused"; fi; rm -rf -- "$stage"' EXIT
     id=$(compose ps -q app)
     if [[ -n $id ]]; then
         paused=$id

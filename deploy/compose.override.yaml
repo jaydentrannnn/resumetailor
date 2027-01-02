@@ -1,0 +1,14 @@
+# Host integration. The app never sees the Docker socket, the project or the backup.
+services:
+  app:
+    command: [python, -m, resume_tailor.web.serve]
+    volumes:
+      - type: bind
+        source: /srv/resumetailor/inbox/requests
+        target: /app/requests
+        bind: {create_host_path: false}
+      - type: bind
+        source: /srv/resumetailor/reports
+        target: /app/host
+        read_only: true
+        bind: {create_host_path: false}

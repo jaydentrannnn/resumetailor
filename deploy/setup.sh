@@ -6,6 +6,7 @@ source "$(dirname "$0")/common.sh"
 check_host "$1"
 lock_server
 check_firewall
+bash "$deploy/prepare.sh"
 docker image inspect "$image:current" >/dev/null 2>&1 ||
     docker build -t "$image:current" "$deploy/.."
 if [[ ! -e $app ]]; then
