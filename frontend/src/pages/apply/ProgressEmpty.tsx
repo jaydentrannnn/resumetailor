@@ -33,8 +33,6 @@ export function ProgressEmpty({
   const navigate = useNavigate();
   const { settings } = useRunState();
   const status = useSourcesStatus(lastChecked);
-  if (useAccount()?.job_search_allowed === false)
-    return <EmptyState title="No applications in progress" />;
   const copy = outcomeCopy(searchOutcome(settings.apply.sources, status));
   // Failed, empty or filtered searches are fixed on Job sources; nothing new is not.
   const fixOnSources = copy !== null && copy.title !== "No new postings";
@@ -44,6 +42,8 @@ export function ProgressEmpty({
       Set up applying
     </Button>
   );
+  if (useAccount()?.job_search_allowed === false)
+    return <EmptyState title="No applications in progress" />;
   if (!anySource)
     return (
       <EmptyState

@@ -3,7 +3,7 @@ import { SettingRow, Tile } from "../../components/ui";
 import { monthlyUsage } from "../../lib/admin";
 import { modelsFor, withSelection } from "../../lib/aiModels";
 import { GLOSSARY } from "../../lib/glossary";
-import { SignOutButton } from "../../state/accountState";
+import { SignOutButton } from "../../state/AccountGate";
 import { useRunState } from "../../state/runState";
 
 export function AccountCard({ account }: { account: Account }) {

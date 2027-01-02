@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { acceptNotice, getAccount, signOut, type Account } from "../api";
 import { LogoMark } from "../components/LogoMark";
 import { Button } from "../components/ui";
@@ -6,11 +6,7 @@ import { onAppEvent } from "../lib/appEvents";
 import { startAdaptivePoll } from "../lib/adaptivePoll";
 import { describe } from "../lib/errors";
 
-const AccountContext = createContext<Account | null>(null);
-export const useAccount = () => useContext(AccountContext);
-
-export const SEARCH_OFF = "Job search is off for your account.";
-export const MAIL_OFF = "Email checks are off for your account.";
+import { AccountContext } from "./accountState";
 
 export function AccountGate({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account>();
@@ -61,7 +57,15 @@ export function AccountGate({ children }: { children: ReactNode }) {
         )}
       </main>
     );
-  if (account.notice_needed) return <JoinNotice accepted={setAccount} />;
+  if (account.notice_needed)
+    return (
+      <JoinNotice
+        accepted={(next) => {
+          setAccount(next);
+          setAttempt((n) => n + 1);
+        }}
+      />
+    );
   return (
     <AccountContext.Provider value={account.server ? account : null}>
       {children}

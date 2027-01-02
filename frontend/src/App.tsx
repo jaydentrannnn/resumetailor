@@ -19,7 +19,8 @@ import { TextContextMenu } from "./components/TextContextMenu";
 import { AppRail } from "./components/shell/AppRail";
 import { StatusBar } from "./components/shell/StatusBar";
 import { LaptopOnly } from "./state/serverMode";
-import { AccountGate } from "./state/accountState";
+import { AccountGate } from "./state/AccountGate";
+import { useAccount } from "./state/accountState";
 import { TabCloseNotice } from "./components/shell/TabCloseNotice";
 import { ToastProvider } from "./components/ui/Toast";
 import { RunPage } from "./pages/run/RunPage";
@@ -133,6 +134,7 @@ function WorkspaceScope() {
  * command bar and status bar are sticky.
  */
 function Shell() {
+  const account = useAccount();
   const settingUp = useOnboardingGate();
   useStartPage(settingUp);
   const [commandBar, setCommandBar] = useState<HTMLElement | null>(null);
@@ -182,6 +184,12 @@ function Shell() {
                     <Route path="/template" element={<TemplatePage />} />
                     <Route path="/vocabulary" element={<VocabularyPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
+                    <Route
+                      path="/admin"
+                      element={
+                        account?.admin_page ? <AdminPage /> : <Navigate to="/settings" replace />
+                      }
+                    />
                     <Route path="/welcome" element={<OnboardingPage />} />
                   </Routes>
                 </Suspense>
@@ -227,6 +235,9 @@ const OnboardingPage = lazy(() =>
 );
 const SettingsPage = lazy(() =>
   import("./pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+const AdminPage = lazy(() =>
+  import("./pages/admin/AdminPage").then((m) => ({ default: m.AdminPage })),
 );
 
 function PageLoading() {

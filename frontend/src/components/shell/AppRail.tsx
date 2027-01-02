@@ -11,6 +11,7 @@ import { type ThemePreference, useTheme } from "../../state/themeState";
 import { RailIcon, SETTINGS_ICON, THEME_ICONS, visibleRailItems } from "./railItems";
 import { useNeedsYouCount } from "./useNeedsYouCount";
 import { usePendingEmailCount } from "./usePendingEmailCount";
+import { useAccount } from "../../state/accountState";
 
 const BADGE =
   "absolute left-6 top-0.5 shrink-0 rounded-full bg-attn px-1 text-[10px] font-medium text-on-accent min-[900px]:static min-[900px]:px-1.5 min-[900px]:text-[11px]";
@@ -32,6 +33,7 @@ const rowClass = ({ isActive }: { isActive: boolean }) =>
  * and can be hidden in Settings › Appearance.
  */
 export function AppRail() {
+  const account = useAccount();
   const { settings } = useRunState();
   const hints = useDesktop() && settings.show_shortcut_hints !== false;
   const needsYou = useNeedsYouCount();
@@ -74,6 +76,12 @@ export function AppRail() {
       <ShowAllRow />
       <ThemeRow />
       <RailStatus />
+      {account?.admin_page && (
+        <NavLink to="/admin" className={rowClass} title="Admin">
+          <RailIcon path="M8 1.5 14 4v4c0 3-3 5.5-6 6.5C5 13.5 2 11 2 8V4zM5.5 8l1.7 1.7 3.3-3.4" />
+          <span className="hidden min-[900px]:inline">Admin</span>
+        </NavLink>
+      )}
       <NavLink to="/settings" className={rowClass} title="Settings">
         <RailIcon path={SETTINGS_ICON} />
         <span className="hidden min-w-0 flex-1 truncate min-[900px]:inline">Settings</span>

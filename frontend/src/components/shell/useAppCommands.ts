@@ -6,6 +6,7 @@ import { useCommands } from "../../state/commandState";
 import { useGuide } from "../../state/guideState";
 import { type ThemePreference, useTheme } from "../../state/themeState";
 import { useRunState } from "../../state/runState";
+import { useAccount } from "../../state/accountState";
 import { RAIL_ITEMS, visibleRailItems } from "./railItems";
 
 const THEMES: ThemePreference[] = ["system", "light", "dark"];
@@ -13,6 +14,7 @@ const THEMES: ThemePreference[] = ["system", "light", "dark"];
 /** The shell's own Ctrl+K commands: every page, the theme, printing, the guide and reloading. */
 export function useAppCommands(): void {
   const navigate = useNavigate();
+  const admin = useAccount()?.admin_page;
   const { preference, setPreference } = useTheme();
   const { settings } = useRunState();
   const guide = useGuide();
@@ -35,6 +37,9 @@ export function useAppCommands(): void {
         group: "Go to",
         run: () => navigate(item.to),
       })),
+      ...(admin
+        ? [{ id: "go-/admin", title: "Admin", group: "Go to", run: () => navigate("/admin") }]
+        : []),
       {
         id: "go-/settings",
         title: "Settings",
