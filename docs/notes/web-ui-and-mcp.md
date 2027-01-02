@@ -1270,3 +1270,29 @@ scripts as root, could therefore remove any file the process can reach. Two chan
   read-only copy. A damaged database is reported by account name; the backup still runs.
 
 `tests/evil_journal.py` builds the real attack, so the tests fail if the order changes.
+
+### 2027-01-01: one app, connected to a server or not
+
+- **The laptop's page keeps talking to the laptop's app**, which passes calls on
+  (`web/forward.py`). Opening the server's own page in the window was simpler, but filling, the
+  browser, the Workday password and the file buttons only exist on the laptop, and every page
+  mixes both. One list of rules (`forward_rules.py`) says which side answers; no rule means this
+  computer, so a forgotten route shows old data rather than sending something it should not.
+- **The server's copy is the main one and the laptop's is a copy, never the other way round.** Two
+  editable copies need merging, and a resume cannot be merged without somebody reading it. So a
+  change while the server is away is refused with a reason instead of being kept here.
+- **The copy is the profile's content as one zip with a revision**, taken when the revision
+  changed. A per-field sync would need every model's rules twice.
+- **Which copy to keep is asked before anything is written**, and the other one is saved as an
+  ordinary profile. The backup can be opened, compared and copied from like any other, and needed
+  no new screen.
+- **The laptop's sign-in and the Workday password:** the forwarder builds new headers from a list
+  of allowed ones instead of removing known bad ones, and the details rule takes the password out of
+  the body before it is passed on and saves it here.
+- **A model request counts as the server's work** (`/api/link/ai`): the laptop builds the prompt as
+  always and the server adds the key, checks the model and the monthly limit. The laptop never
+  learns which key was used.
+- **Connecting or disconnecting remounts every provider** (`App.tsx` keys `WorkspaceProvider`), like
+  a profile switch does. Coming back after the server was away does not: that would drop what
+  somebody is typing. So unsaved edits block the two buttons, and the status bar says when a page
+  shows this computer's copy.

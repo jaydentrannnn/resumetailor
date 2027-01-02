@@ -264,10 +264,31 @@ container serve several people, each with an account (`accounts/`).
   Workday password is never stored (an old one is removed from `applicant_profile.json` when
   it is read), and the pages hide Fill, the browser, Google sign-in and local models. A row
   the laptop took (`store.taken`) is skipped by automatic work.
-- **On a linked laptop** Prepare goes to the server (`operations.start`), the nightly search
-  and the mail check are off, and everything else stays. Settings › Home server takes the
-  connection code (`link/settings.py`, token in the secret store). The Tailor page still
-  tailors on the laptop.
+- **On a connected laptop** Prepare goes to the server (`operations.start`) and the nightly
+  search and the mail check are off. Settings › Where it runs takes the connection code
+  (`link/settings.py`, token in the secret store); so does the first question of a new install.
+- **The server's copy is the main one.** The laptop's page calls its own app as always, and
+  `web/forward.py` passes the calls about the resume, template, details, answers, runs, models,
+  keys and mailbox on to the server. `web/forward_rules.py` has one rule per route; a route
+  without a rule is this computer's. What the browser sent goes through lists of allowed
+  headers; the laptop's own sign-in never leaves.
+- **The laptop keeps the latest copy** (`link/laptop_copy.py` on the laptop, `server_copies.py`
+  on the server, the zip itself in `copies.py`), taken by the sync pass when the server's
+  revision changed. It is for filling, for when the server is away, and for after
+  disconnecting. Reads fall back to it; a change then gets 503 `home_server`, never a quiet
+  local save. Answers and details a fill learned go to the server before its copy is taken.
+- **Connecting** is one exchange: the notice (a member who has not read it), then, only when
+  both sides hold something different, which copy to keep. The other is saved first as its own
+  profile on its side. Nothing changes before the last answer.
+- **Never sent:** the Workday password (taken out of every saved detail, kept on the laptop),
+  job site sign-ins, and the laptop's AI keys. Settings about this window and about filling
+  stay too (`laptop_copy.HERE`).
+- **Form questions** go to the server's AI when the account has one (`link/server_ai.py`,
+  `infra/home_server_llm.py`, `POST /api/link/ai`), inside its monthly limit; otherwise, or when
+  the server is away, to the laptop's own model. Cover letters asked for while reviewing are
+  written on the server too (`link/letters.py`).
+- **Disconnecting** ("Run on this computer") takes the latest copy first and adds LibreOffice
+  if nothing on the laptop makes PDFs.
 - **One pass** (every 60 s, up to 15 min apart while the server cannot be reached):
   link rows both sides already have (once per start or connect), send results, send postings
   (captures, and anything sent, whatever its source), check how the server sees each open or
@@ -1608,7 +1629,7 @@ The panel is a mode of the Resume view with a live draft preview:
   longer widowed.
 - **PDF rendering** goes through `convert.py`, selected by `config.PDF_BACKEND` (`word`
   where Word is installed, else `soffice`; `refresh_pdf_engine` looks again without a restart).
-  Settings › Home server › PDF maker adds LibreOffice on Windows and Mac
+  Settings › Where it runs › PDF maker adds LibreOffice on Windows and Mac
   (`components/libreoffice.py`, routes `/api/components`), into `COMPONENTS_ROOT`
   (`<app data>/components`); with Word there too, `pdf_engine.txt` in it holds the choice. Fit constants are per-backend *and*
   per-profile, under `<active profile>/calibration/<backend>.json`. LibreOffice's

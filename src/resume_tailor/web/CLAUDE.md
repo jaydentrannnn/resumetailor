@@ -41,6 +41,10 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
 - **On a home server (`config.is_server()`)** the browser routes answer 409
   (`applications._require_laptop`), a Workday password is refused, and local model servers
   are not offered. `security._NOT_ON_SERVER` lists the routes that do not exist there.
+- **On a laptop connected to a server**, `forward.py` answers some routes with the server's
+  answer. `forward_rules.py` lists them; a route that is not listed is this computer's. A new
+  route about the resume, template, answers, runs, models or mailbox needs a rule, and a
+  password or key of this computer must never be in what a rule passes on.
 - **One job queue serves everyone on a server.** A `Job` carries its `person`; every lookup in
   `jobs.py` answers for the current one only.
 - **A route never trusts an id or a path to be the caller's**: look it up in the current

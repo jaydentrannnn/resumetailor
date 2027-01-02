@@ -331,8 +331,9 @@ version as the laptop app, or a newer one.
    You should see one long line that starts with `rtlink1.` It opens your account, like
    a password. Do not put it in a chat or a screenshot. You do not need to save it. A
    new code replaces the old one.
-6. In the laptop app, open **Settings > Home server**. Paste the code and connect.
-   You should see that the laptop is connected.
+6. In the laptop app, open **Settings > Where it runs**. Paste the code and connect. If
+   it asks which resume to keep, choose one; the other is saved as its own profile. You
+   should see **Server** beside "Where it runs".
 7. Restart the PC. Do not sign in to Windows. Wait five minutes. The laptop should
    connect again.
 
