@@ -13,7 +13,7 @@ from resume_tailor.apply.funnel.store_models import Application
 from resume_tailor.infra import secret_store
 from resume_tailor.link import settings as link_settings
 from resume_tailor.web import app as web_app
-from resume_tailor.web import jobs
+from resume_tailor.web import jobs, template_ops
 from resume_tailor.web.admin_schemas import HostStatus
 from resume_tailor.web.routes import admin as admin_routes
 from resume_tailor.web.routes import admin_server
@@ -181,6 +181,9 @@ def test_removing_someone_stops_their_work_first(ann, on_server, bea, queue, mon
         patch.setattr(admin_routes, "_STOP_S", 0.0)
         patch.setattr(mail_sync, "running", lambda: True)
         assert ann.request("DELETE", where, json={"confirm": "bea"}).status_code == 409
+        patch.setattr(mail_sync, "running", lambda: False)
+        with accounts.acting_as(bea.id), template_ops.LOCK:
+            assert ann.request("DELETE", where, json={"confirm": "bea"}).status_code == 409
     assert store.get(bea.id).status == "paused" and not queue.everyones()
 
     kept = ok(ann.request("DELETE", where, json={"confirm": " bea "}))

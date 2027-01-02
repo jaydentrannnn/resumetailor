@@ -20,7 +20,7 @@ from resume_tailor.apply.funnel import cover_on_demand, daily_progress, mail_syn
 from resume_tailor.apply.funnel import operations as apply_operations
 from resume_tailor.infra import secret_store
 from resume_tailor.link import settings as link_settings
-from resume_tailor.web import access, admin_views, jobs, security
+from resume_tailor.web import access, admin_views, jobs, security, template_ops
 from resume_tailor.web.admin_schemas import (
     AdminPerson,
     Archive,
@@ -221,7 +221,8 @@ def _stop_work(person: store.Person) -> bool:
             for job in queue.iter_jobs():
                 queue.cancel(job.job_id)
             idle = not (queue.busy() or apply_operations.active() or daily_progress.daily_busy()
-                        or mail_sync.running() or cover_on_demand.busy())
+                        or mail_sync.running() or cover_on_demand.busy()
+                        or template_ops.LOCK.locked())  # installing one or measuring its fit
             if idle or time.monotonic() >= until:
                 return idle
             time.sleep(0.2)
