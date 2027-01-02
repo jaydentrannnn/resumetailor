@@ -20,8 +20,11 @@ import httpx
 
 from resume_tailor import config
 
-_LIST = 60 * 60
-_POSTING = 6 * _LIST
+_HOUR = 60 * 60
+#: Long enough for the turns of one night, which come one after another.
+_LIST = 3 * _HOUR
+_POSTING = 6 * _HOUR
+_CATALOG = 12 * _HOUR
 _MAX_BYTES = 128 * 1024 * 1024
 _LOCK = threading.Lock()
 _pending: WeakValueDictionary[str, threading.Lock] = WeakValueDictionary()
@@ -83,7 +86,7 @@ def _lifetime(request: httpx.Request) -> int:
         return _LIST
     if (target.startswith("raw.githubusercontent.com/") and target.endswith("/sources.json")
             and re.fullmatch(r"[\w./-]+", target, re.ASCII)):
-        return 12 * _LIST
+        return _CATALOG
     return _POSTING if _POSTINGS.fullmatch(target) else 0
 
 
@@ -115,7 +118,7 @@ def _save(key: str, request: httpx.Request, response: httpx.Response, ttl: int) 
             sent.headers
         ):
             return
-    if response.status_code != 200:
+    if response.status_code != 200 or not response.content.strip():
         ttl = 30
     elif (request.url.host.startswith(("api.", "boards-api.")) or
           request.url.path.startswith(("/wday/cxs/", "/api/v1/")) or
@@ -125,7 +128,7 @@ def _save(key: str, request: httpx.Request, response: httpx.Response, ttl: int) 
                 ttl = 30
         except ValueError:
             ttl = 30
-    if len(response.content) > _MAX_BYTES:
+    if len(response.content) > _MAX_BYTES // 8:  # one page must not push out all the others
         return
     landed = str(response.url) if request.url != response.url else ""
     now = time.time()

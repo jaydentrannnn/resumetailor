@@ -180,7 +180,7 @@ def test_ashby_board_and_posting_share_the_same_fetch(on_server, network):
 def test_ttl_and_exact_headers(on_server, network, monkeypatch):
     now = 0
     monkeypatch.setattr(public_pages, "time", SimpleNamespace(time=lambda: now))
-    for instant in [0, 10, 3601, 21601]:
+    for instant in [0, 10, 10801, 21601]:
         now = instant
         get()
         get(POSTING)
@@ -200,6 +200,58 @@ def test_error_cannot_stick(on_server, monkeypatch):
     assert get().status_code == get().status_code == 503
     now = 61
     assert get().status_code == 200
+
+
+def test_empty_answer_cannot_stick(on_server, monkeypatch):
+    now = 0
+    monkeypatch.setattr(public_pages, "time", SimpleNamespace(time=lambda: now))
+    texts = iter(["", "Public list"])
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(
+        200, text=next(texts), request=httpx.Request("GET", url)))
+    assert get().text == ""
+    now = 61
+    assert get().text == "Public list"
+
+
+def test_one_huge_page_cannot_push_out_the_others(on_server, monkeypatch):
+    monkeypatch.setattr(public_pages, "_MAX_BYTES", 4000)
+    calls = []
+
+    def send(url, **kw):
+        calls.append(url)
+        return httpx.Response(200, text="x" * (3500 if "huge" in url else 10),
+                              request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", send)
+    huge = README.replace("example", "huge")
+    for url in [README, huge, README, huge]:
+        get(url)
+    assert calls == [README, huge, huge]
+
+
+def test_real_client_redirects(on_server, monkeypatch):
+    """The chain httpx itself builds, cookies it picked up on the way included."""
+    token = "https://boards.greenhouse.io/embed/job_app?token=%d"
+    calls = []
+
+    def board(request):
+        calls.append(str(request.url))
+        if "for=" in str(request.url):
+            return httpx.Response(200, text="Posting")
+        cookie = {"set-cookie": "visitor=1; Path=/"} if "token=2" in str(request.url) else {}
+        landed = str(request.url).replace("?", "?for=example&")
+        return httpx.Response(302, headers={"location": landed, **cookie})
+
+    def send(url, *, trust_env, **kwargs):
+        with httpx.Client(transport=httpx.MockTransport(board)) as client:
+            return client.get(url, **kwargs)
+
+    monkeypatch.setattr(httpx, "get", send)
+    assert get(token % 1).text == get(token % 1).text == "Posting"
+    assert len(calls) == 2
+    get(token % 2)
+    get(token % 2)
+    assert len(calls) == 6
 
 
 def test_oldest_evicted_first_and_desktop_bypasses(on_server, network, monkeypatch):
