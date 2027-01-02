@@ -1330,3 +1330,26 @@ does not load files named in a document. Two things changed:
 - **Release builds use fixed versions.** Actions are pinned to a commit, `@tauri-apps/cli` and
   `pyinstaller` to a version. They run in the job that holds the updater's signing key, so a
   moved tag could have shipped a signed update to everyone. Raise them by hand.
+
+## 2027-01-02: the cloud review of accounts, sign-in and the admin page
+
+Ten findings on that part of the code, all real, all fixed with a test that fails before the
+fix. What to keep in mind:
+
+- **A server never chooses the type of a file the laptop opens** (`forward_rules._open_file`).
+  It may name the file, but the ending comes from the kind that was asked for. `resume.bat`
+  would have been run by Windows.
+- **A browser session and its cookie are extended together** (`store.use`,
+  `security._renewing`). Only the database was, so people in daily use were signed out after
+  30 days.
+- **`template_calibration.changing` waits for a preview or a save and refuses only during a
+  measurement**, and asks about jobs again once it has the lock.
+- **Jobs:** cancelling one that still waits after a restart settles its Apply row, and a
+  normal stop takes the attempt back, so only a run that ends the app counts toward
+  `MAX_ATTEMPTS`.
+- **Daily clean-up:** one bad day, folder or archive does not stop the rest. An archive's list
+  entry is deleted last, because `archive.finish` finds leftover folders through it.
+- **Money:** when a cost cannot be saved, the amount set aside stays (high, never low) and the
+  answer is used.
+- Vertex AI with a used-up quota raises `LLMError` again, and an upload to an open path while
+  signed out is an ordinary refusal.
