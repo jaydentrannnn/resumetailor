@@ -5,6 +5,8 @@
 set -eu
 uid=$1 gid=$2
 for name in data templates output; do
+    # Docker Desktop on Windows: everybody can write, and looking at every file is slow.
+    if [ -n "$(find "$name" -prune -perm -0002)" ]; then continue; fi
     find "$name" -uid 0 ! -perm -0002 -exec chown -h "$uid:$gid" {} +
     if ! setpriv --reuid "$uid" --regid "$gid" --clear-groups test -w "$name"; then
         owner=$(stat -c %u "$name") group=$(stat -c %g "$name")
