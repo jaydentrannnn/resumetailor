@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from resume_tailor import config
 from resume_tailor.web.app import app
 from resume_tailor.web.routes import setup as setup_routes
 from tests.fixtures import synthetic_resume
+
+
+@pytest.fixture(autouse=True)
+def pdf_maker(monkeypatch):
+    """These tests are about the other items, also on a computer with no Word or LibreOffice."""
+    monkeypatch.setattr(setup_routes.pdf_engine, "ready", lambda: True)
 
 
 def _status(c) -> dict[str, dict]:

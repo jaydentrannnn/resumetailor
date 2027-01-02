@@ -1379,3 +1379,12 @@ Part 2 of the same review: eight findings, all real, all fixed.
   waiting applications comes from the list the laptop fetches anyway.
 - `link/check` looks at the list once, whatever it is asked about, and the order of closing
   statuses is `link.models.CLOSING_RANK` for both sides.
+
+### 2027-01-02: what only GitHub's computers showed
+
+The first CI run with the accounts work failed on tests, not on the app. Windows and Mac there
+have neither Word nor LibreOffice, so the setup checklist rightly listed the PDF maker and two
+tests counted one item too many. A Mac's temp folder is too long for a Unix socket's path. The
+fresh-start browser test did not know the new first question; it is a separate step
+(`E2E_FRESH=1 npx playwright test e2e/onboarding.spec.ts`), so run it after any change to
+`pages/onboarding/`.

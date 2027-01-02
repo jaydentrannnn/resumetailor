@@ -3,6 +3,7 @@
 import os
 import socket
 import struct
+import tempfile
 import threading
 import time
 from contextlib import closing
@@ -106,9 +107,16 @@ def test_recycle_between_documents(monkeypatch):
         assert len(processes) == 2 and processes[0].closed
 
 
-@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="Unix sockets")
-def test_a_service_that_is_starting_again_is_waited_for(tmp_path, monkeypatch):
-    address = str(tmp_path / "s")
+@pytest.fixture
+def address():
+    """A socket's path may have about 100 characters, and a Mac's own temp folder is longer."""
+    if not hasattr(socket, "AF_UNIX"):
+        pytest.skip("Unix sockets")
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        yield f"{folder}/s"
+
+
+def test_a_service_that_is_starting_again_is_waited_for(address, monkeypatch):
     monkeypatch.setattr(wire, "sleep", lambda _s: None)
 
     def serve():
@@ -129,10 +137,9 @@ def test_a_service_that_is_starting_again_is_waited_for(tmp_path, monkeypatch):
     thread.join()
 
 
-@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="Unix sockets")
-def test_a_large_document_waits_while_the_service_is_busy(tmp_path, monkeypatch):
+def test_a_large_document_waits_while_the_service_is_busy(address, monkeypatch):
     monkeypatch.setattr(wire, "_CONNECT", 0.1)
-    address, large = str(tmp_path / "s"), b"PK" * (2 << 20)
+    large = b"PK" * (2 << 20)
     with socket.socket(socket.AF_UNIX) as listener:
         listener.bind(address)
         listener.listen()

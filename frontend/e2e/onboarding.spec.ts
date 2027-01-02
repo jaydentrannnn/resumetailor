@@ -4,6 +4,23 @@ import { expectAccessible } from "./a11y";
 // Run against an unseeded profile: E2E_FRESH=1 npx playwright test e2e/onboarding.spec.ts
 test.skip(process.env.E2E_FRESH !== "1", "Requires the --fresh server, not the seeded app suite");
 
+// First in this file: the answer is kept, so the question never comes back.
+test("the first start asks where the app works, then goes on with setup", async ({ page }) => {
+  await page.goto("/welcome");
+  const title = page.getByRole("heading", { name: "Where should ResumeTailor work?" });
+  await expect(title).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+  await expectAccessible(page);
+  await page.getByRole("radio", { name: /On a server/ }).check();
+  await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+  await page.getByRole("radio", { name: /On this computer/ }).check();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "What field are you targeting?" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "What field are you targeting?" })).toBeVisible();
+  await expect(title).toBeHidden();
+});
+
 test("fresh setup: skip invalid drafts, optional answers, review edits and resume completion", async ({
   page,
   request,
