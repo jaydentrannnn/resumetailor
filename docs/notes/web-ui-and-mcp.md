@@ -1255,3 +1255,18 @@ done. Do that before anyone but the owner gets an account.
 - **State:** One measurement per person, in memory (`infra/per_person.py`). The thread uses `config.carry_person`. The measuring thread holds `template_ops.LOCK` until it finishes. A restart is idle, never running.
 
 **Admin page screens (2027-01-01).** The join notice, Your account card and Admin screens are frontend-only against `admin_schemas.py`. Resume estimates floor the measured 35,000 input / 49,000 output tokens against each granted model's list prices, and say About. The Admin tab is labelled Removed so five tabs fit at 390 px. Archive deletion days use a calendar date, not an ISO stamp.
+
+### 2027-01-01: an imported database could delete a file
+
+A rollback journal (`app.db-journal`) can name a second file, and SQLite deletes that file
+when it opens the database. An imported profile, or an account folder read by the backup
+scripts as root, could therefore remove any file the process can reach. Two changes:
+
+- `data_transfer._check_database` deletes every journal, WAL and extra database of an
+  import before anything is opened, then runs `quick_check`. A failed import removes the new
+  profile. An export skips journals.
+- The backup and restore scripts no longer open anyone's database on the host.
+  `deploy/check_databases.py` does it in a container without network, as uid 1000, on a
+  read-only copy. A damaged database is reported by account name; the backup still runs.
+
+`tests/evil_journal.py` builds the real attack, so the tests fail if the order changes.
