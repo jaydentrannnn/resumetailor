@@ -145,6 +145,7 @@ class _RowRun:
         on_job: Callable[[str], None] | None,
         include_known: bool = True,
         should_stop: Callable[[], bool] | None = None,
+        existing: store_models.Application | None = None,
     ) -> None:
         self.row = row
         self.settings = settings
@@ -166,6 +167,7 @@ class _RowRun:
 
         wrapper_or_direct = row.application_link or ""
         self.final_url = (
+            existing.final_url if existing else
             identity.resolve_final_url(wrapper_or_direct) if wrapper_or_direct else ""
         )
         self.ckey = (
@@ -180,15 +182,27 @@ class _RowRun:
         )
 
     def run(self) -> None:
-        with self.index_lock or nullcontext():
-            app = self._register()
+        result = self.read()
+        if result is not None:
+            self.prepare(*result)
+
+    def read(self, app: store_models.Application | None = None):
+        """Stop after screening. A resumed row may already have its posting on disk."""
+        resumed = app is not None
+        if app is None:
+            with self.index_lock or nullcontext():
+                app = self._register()
         if app is None:
             return
         self._stop_point()
-        fetch = self._fetch_jd(app)
-        if fetch is None:
-            return
-        if not self._prefilter(app, fetch.text):
+        if resumed and app.status == "jd_fetched" and app.jd_text_path:
+            text = Path(app.jd_text_path).read_text(encoding="utf-8")
+        else:
+            fetch = self._fetch_jd(app)
+            if fetch is None:
+                return
+            text = fetch.text
+        if not self._prefilter(app, text):
             return
         if self.fetch_only:
             # Find jobs: the user chooses what to prepare, so no model call from here.
@@ -196,13 +210,16 @@ class _RowRun:
             self._count("processed")
             return
         self._stop_point()
-        requirements = self._screen(app, fetch.text)
-        if requirements is None:
-            return
+        requirements = self._screen(app, text)
+        if requirements is not None:
+            return app, text, requirements
+
+    def prepare(self, app: store_models.Application, text: str,
+                requirements: jd.JobRequirements | None) -> None:
         self._stop_point()
-        if self._reuse_prior_run(app, fetch.text, requirements):
+        if requirements is not None and self._reuse_prior_run(app, text, requirements):
             return
-        self._tailor(app, fetch.text)
+        self._tailor(app, text)
         self._count("processed")
 
     def _stop_point(self) -> None:
@@ -317,7 +334,8 @@ class _RowRun:
             self._log(f"[grouped-skip] {row.company} duplicate_of={app.duplicate_of}")
             self._add_to_index(app)
             return None
-        if not self.fetch_only and primary.job_id:
+        if (not self.fetch_only and primary.job_id
+                and (self.include_known or not config.is_server())):
             app.reused_from_job_id = primary.job_id
             app.job_id = primary.job_id
             store.set_status(
@@ -557,11 +575,17 @@ class _RowRun:
         store.upsert(app)
         if self.on_job is not None:
             self.on_job(job.job_id)
-        finished = _wait_for_job(
-            job.job_id,
-            on_progress=lambda message: self.log(f"[tailoring] {app.company}: {message}"),
-            should_stop=self.should_stop,
-        )
+        try:
+            finished = _wait_for_job(
+                job.job_id,
+                on_progress=lambda message: self.log(f"[tailoring] {app.company}: {message}"),
+                should_stop=self.should_stop,
+            )
+        except PrepareInterrupted:
+            if not self.include_known:
+                store.set_status(app, "screened_in", note="Nightly tailoring stopped")
+                store.upsert(app)
+            raise
         if daily_rows.finish_tailoring(app, finished):
             self._count("tailored", "ready")
             self._log(f"[ready] {app.company} job={job.job_id}")

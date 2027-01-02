@@ -8,6 +8,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from resume_tailor import config
 from resume_tailor.apply.answers import profile
 from resume_tailor.apply.discovery import fetch_jd, identity
@@ -16,6 +18,7 @@ from resume_tailor.apply.funnel import eligibility as eligibility_mod
 from resume_tailor.apply.funnel import language_gate, store, store_models
 from resume_tailor.apply.funnel import screen as screen_mod
 from resume_tailor.apply.funnel.screen import ScreenResult
+from resume_tailor.infra import atomic
 from resume_tailor.pipeline import coverage as coverage_mod
 from resume_tailor.pipeline.posting_guard import GuardFindings
 from resume_tailor.web.job_types import Job
@@ -341,3 +344,27 @@ def _settle_failed_prepare(
             store.set_status(current, "tailor_failed", note=error)
         current.error = error
         store.upsert(current)
+
+
+class NightlyPlan(BaseModel):
+    """This person's exact batch. Freeze the winners before page coverage changes fit."""
+
+    started_at: str
+    rows: list[SourceRow]
+    winners: list[str] | None = None
+
+    @staticmethod
+    def path() -> Path:
+        return config.DATA_DIR / "nightly_plan.json"
+
+    def save(self) -> None:
+        self.path().parent.mkdir(parents=True, exist_ok=True)
+        atomic.write_text(self.path(), self.model_dump_json())
+
+    @classmethod
+    def resume(cls, first_try_at: str | None) -> NightlyPlan | None:
+        if first_try_at and cls.path().exists():
+            plan = cls.model_validate_json(cls.path().read_text(encoding="utf-8"))
+            if plan.started_at == first_try_at:
+                return plan
+        return None

@@ -18,8 +18,9 @@ from resume_tailor.apply.discovery import (
     source_status,
     sources,
 )
-from resume_tailor.apply.funnel import packet_profile_fields, store, store_models
+from resume_tailor.apply.funnel import fit_rows, packet_profile_fields, store, store_models
 from resume_tailor.content import data
+from resume_tailor.pipeline import jd
 from resume_tailor.web.schemas import ApplySettings, JobSettings
 
 from . import daily_progress, daily_row_run, daily_rows
@@ -280,3 +281,80 @@ def _process_rows(
                     phase="processing", processed=completed, total=len(to_process),
                     current=f"{row.company} — {row.role}",
                 ))
+
+
+def best_fits(
+    plan: daily_rows.NightlyPlan, *, limit: int, settings: ApplySettings,
+    job_defaults: JobSettings, resume: data.MasterResume, known_tags: list[str],
+    log_file: Path, log: Callable[[str], None], summary: daily_progress.DailySummary,
+    should_cancel: Callable[[], bool],
+) -> None:
+    """Screen the entire server batch before spending any of its tailoring allowance."""
+    index = store.build_index()
+    requirements: dict[str, jd.JobRequirements] = {}
+    rows = {row.job_id: row for row in plan.rows if row.job_id}
+
+    def runner(row, app):
+        return daily_row_run._RowRun(
+            row, settings=settings, job_defaults=job_defaults, resume=resume,
+            known_tags=known_tags, allow_browser=False, dry_run=False, fetch_only=False,
+            log_path=log_file, log=log, summary=summary, index=index, index_lock=None,
+            force_tailor=False, on_job=None, include_known=False, should_stop=should_cancel,
+            existing=app,
+        )
+
+    def failed(row, exc):
+        daily_progress._row_error(summary, f"{row.company}: {exc}", store.get(row.job_id))
+        daily_rows._append_log(log_file, f"[error] {row.company}: {exc}", log)
+
+    if plan.winners is None:
+        passed = []
+        for i, (key, row) in enumerate(rows.items()):
+            if should_cancel():
+                return
+            daily_progress._progress_set(processed=i, current=f"{row.company} - {row.role}")
+            app = store.get(key)
+            if app and (app.source_job_id != key or app.archived_at or store.taken(app)):
+                continue
+            if app and app.status == "screened_in":
+                passed.append(app)
+                continue
+            if app and app.status not in {"discovered", "jd_fetched"}:
+                continue
+            try:
+                result = runner(row, app).read(app)
+                if result is not None:
+                    app, _, requirements[key] = result
+                    passed.append(app)
+            except daily_row_run.PrepareInterrupted:
+                return
+            except Exception as exc:  # noqa: BLE001 - a bad posting costs only its own turn
+                failed(row, exc)
+        if should_cancel():
+            return
+        ctx = fit_rows.context()
+
+        def rank(app):
+            posted, known = store_models.posted_date(app)
+            return fit_rows.sort_value(app, ctx), known, posted, app.posted_at
+
+        passed.sort(key=rank, reverse=True)
+        plan.winners = [app.source_job_id for app in passed[:limit]]
+        plan.save()
+        summary.processed += len(passed) - len(plan.winners)
+
+    for key in plan.winners[:limit]:
+        if should_cancel():
+            return
+        app = store.get(key)
+        if not app or app.status != "screened_in" or app.archived_at or store.taken(app):
+            continue
+        row = rows[key]
+        daily_progress._progress_set(current=f"Preparing {row.company} - {row.role}")
+        try:
+            text = Path(app.jd_text_path).read_text(encoding="utf-8")
+            runner(row, app).prepare(app, text, requirements.get(key))
+        except daily_row_run.PrepareInterrupted:
+            return
+        except Exception as exc:  # noqa: BLE001
+            failed(row, exc)

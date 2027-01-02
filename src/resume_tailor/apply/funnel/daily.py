@@ -17,7 +17,7 @@ from resume_tailor.web.job_routing import model_routing
 from resume_tailor.web.jobs import get_queue
 from resume_tailor.web.schemas import ApplySettings, JobSettings
 
-from . import daily_batch, daily_progress, daily_retry, daily_row_run, daily_rows
+from . import daily_batch, daily_progress, daily_retry, daily_row_run, daily_rows, scheduler
 
 
 @contextmanager
@@ -233,6 +233,7 @@ def run_daily(
     ``first_try_at`` is set when a restart cut today's run short and this is its second
     try: the postings added since then count towards the daily limit.
     Idempotent on known ids."""
+    access = scheduler.require_search()
     if not daily_progress._DAILY_LOCK.acquire(blocking=False):
         return daily_progress.DailySummary(
             already_running=True, date=daily_rows._today(), reason="already running"
@@ -283,39 +284,47 @@ def run_daily(
             pass
 
         daily_rows._append_log(log_file, f"=== daily run {date} ===", log)
-        all_new = daily_batch._discover_new_rows(
-            settings, summary=summary, log_file=log_file, log=log,
-            on_progress=on_progress, should_cancel=should_cancel,
-        )
-        cap = limit if limit is not None else settings.max_new_per_day
-        if first_try_at:
-            cap = max(0, cap - daily_rows.added_since(first_try_at))
-        to_process = daily_batch._rows_to_process(all_new, cap=cap)
+        ranked = access is not None and not fetch_only and not dry_run
+        plan = daily_rows.NightlyPlan.resume(first_try_at) if ranked else None
+        if plan is None:
+            all_new = daily_batch._discover_new_rows(
+                settings, summary=summary, log_file=log_file, log=log,
+                on_progress=on_progress, should_cancel=should_cancel,
+            )
+            cap = limit if limit is not None else settings.max_new_per_day
+            if ranked:
+                # The default is 40, four candidates per usual place. Even a very
+                # large personal setting must not cost the server more than 100 reads.
+                cap = max(0, min(cap, 100))
+            elif first_try_at:
+                cap = max(0, cap - daily_rows.added_since(first_try_at))
+            to_process = daily_batch._rows_to_process(all_new, cap=cap)
+            if ranked:
+                plan = daily_rows.NightlyPlan(
+                    started_at=first_try_at or scheduler.load_state().get("first_try_at")
+                    or daily_rows._now_iso(), rows=to_process,
+                )
+                plan.save()
+        else:
+            to_process = plan.rows
+            summary.new_rows = len(to_process)
 
-        index = store.build_index()
         daily_progress._progress_set(
-            phase="processing",
-            source_id="",
-            current="",
-            processed=0,
-            total=len(to_process),
+            phase="processing", source_id="", current="", processed=0, total=len(to_process),
         )
-        daily_batch._process_rows(
-            to_process,
-            settings=settings,
-            job_defaults=job_defaults,
-            resume=resume,
-            known_tags=known_tags,
-            allow_browser=allow_browser,
-            dry_run=dry_run,
-            fetch_only=fetch_only,
-            log_file=log_file,
-            log=log,
-            summary=summary,
-            index=index,
-            on_progress=on_progress,
-            should_cancel=should_cancel,
-        )
+        if plan is not None:
+            daily_batch.best_fits(
+                plan, limit=access.nightly_limit, settings=settings, job_defaults=job_defaults,
+                resume=resume, known_tags=known_tags, log_file=log_file, log=log,
+                summary=summary, should_cancel=should_cancel,
+            )
+        else:
+            daily_batch._process_rows(
+                to_process, settings=settings, job_defaults=job_defaults, resume=resume,
+                known_tags=known_tags, allow_browser=allow_browser, dry_run=dry_run,
+                fetch_only=fetch_only, log_file=log_file, log=log, summary=summary,
+                index=store.build_index(), on_progress=on_progress, should_cancel=should_cancel,
+            )
         daily_progress._progress_set(processed=len(to_process), current="")
         if not dry_run and not should_cancel():
             daily_progress._progress_set(current="Re-reading postings that needed the browser")
