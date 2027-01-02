@@ -124,7 +124,11 @@ for (const width of [1280, 390]) {
       expect(mock.traffic.some((p) => p.startsWith("/api/admin"))).toBe(false);
       await expect(page.getByText("$1.25 of $5.00")).toBeVisible();
       await expect(page.getByLabel("Provider")).toHaveCount(0);
-      await expect(page.getByText("API keys", { exact: true })).toHaveCount(0);
+      // Their own keys for other services, never a box for an AI provider's key.
+      await expect(page.getByText(/^Brave Search API key/)).toBeVisible();
+      await expect(page.getByText(/^(Gemini|OpenAI|Anthropic|Claude|Ollama).* key/i)).toHaveCount(
+        0,
+      );
       const model = page.getByLabel("AI for tailoring");
       await expect(model.locator("option")).toHaveText(mock.account.ai!.models);
       await model.selectOption("claude-haiku-4");
