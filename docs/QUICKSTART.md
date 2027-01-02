@@ -17,7 +17,9 @@ one. This page walks through the same six steps.
 
 ![The first setup step: choosing your field](quickstart/1-setup.png)
 
-The first time you open the app, it asks four things:
+The first time you open the app, it asks where it should work. If somebody gave you a
+connection code, choose **On a server** and paste it. Otherwise choose **On this computer**;
+without Word, the app then downloads LibreOffice by itself. Then it asks four things:
 
 1. **Your field.** Pick the kind of job you are going for. This changes how bullets are
    worded and which skills the app recognises.

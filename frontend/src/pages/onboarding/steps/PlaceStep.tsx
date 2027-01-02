@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { getComponents, type ComponentPart } from "../../../api";
+import { useNavigate } from "react-router-dom";
+import { getComponents, getOnboarding, type ComponentPart } from "../../../api";
 import { ConnectServer } from "../../../components/ConnectServer";
 import { Tile } from "../../../components/ui";
 import { addPdfMakerIfMissing, megabytes, missingPdfMaker } from "../../../lib/components";
@@ -8,6 +9,7 @@ import { StepFrame, type StepNav } from "../StepFrame";
 
 /** The very first question: this computer does the work, or a server does. */
 export function PlaceStep({ nav }: { nav: StepNav }) {
+  const navigate = useNavigate();
   const [place, setPlace] = useState<"" | "here" | "server">("");
   const [missing, setMissing] = useState<ComponentPart>();
   const [error, setError] = useState<string | null>(null);
@@ -17,6 +19,12 @@ export function PlaceStep({ nav }: { nav: StepNav }) {
       .then((info) => setMissing(missingPdfMaker(info)))
       .catch(() => undefined);
   }, []);
+
+  /** Somebody already set up on the server is done here too. */
+  async function connected() {
+    const setup = await getOnboarding().catch(() => undefined);
+    if (setup?.completed) navigate("/");
+  }
 
   async function save() {
     setError(null);
@@ -80,7 +88,7 @@ export function PlaceStep({ nav }: { nav: StepNav }) {
           downloads {megabytes(missing.download_bytes)} while you go on.
         </p>
       )}
-      {place === "server" && <ConnectServer />}
+      {place === "server" && <ConnectServer onConnected={connected} />}
     </StepFrame>
   );
 }

@@ -9,9 +9,9 @@ import { Button } from "./ui";
 /**
  * Connects this app to a server: the code, then the server's notice when it was not
  * accepted yet, then which copy to keep when both sides hold a resume. Nothing changes
- * before the last answer. The whole app reloads once it is connected.
+ * before the last answer. The whole app reloads once it is connected, after `onConnected`.
  */
-export function ConnectServer() {
+export function ConnectServer({ onConnected }: { onConnected?: () => Promise<void> }) {
   const unsaved = useUnsavedEdits();
   const [code, setCode] = useState("");
   const [asked, setAsked] = useState<HomeServer>();
@@ -23,7 +23,10 @@ export function ConnectServer() {
     setError("");
     try {
       const next = await connectHomeServer(code.trim(), answer);
-      if (next.linked) emitAppEvent("rt:home-server-changed");
+      if (next.linked) {
+        await onConnected?.();
+        emitAppEvent("rt:home-server-changed");
+      }
       setAsked(next.linked ? undefined : next);
     } catch (err) {
       setError(describe(err).detail);

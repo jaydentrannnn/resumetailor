@@ -401,8 +401,9 @@ build line. That installer works, but it can't be offered as an update.
 
    Restart the app after editing it.
 5. Model: Ollama must be running on this PC, or add an API key in Settings → Models.
-6. PDFs: Word does the conversion on Windows (Office must be installed). The fallback is
-   LibreOffice plus `RESUME_TAILOR_PDF_BACKEND=soffice` in that `.env`.
+6. PDFs: Word does the conversion where it is installed. Elsewhere the setup's "On this
+   computer" downloads LibreOffice into the app's own folder. Settings → **Where it runs** →
+   PDF maker adds or removes it, and chooses between the two.
 7. Filling forms: start Edge with remote debugging, using the command on the Apply page's
    browser card (port 9222), or use the paired extension.
 8. Logs: `%LOCALAPPDATA%\ResumeTailorData\output\logs\app.log`. If the app cannot start
@@ -531,7 +532,7 @@ yet. On your first install, check:
 1. **The app starts.** "Starting…" turns into the app within about 15 seconds. If you get
    the failure screen instead, look at `app.log` in the folder it shows.
 2. **PDF conversion through Word** works from the installed app: run one tailor. If it
-   fails at the PDF step, use the LibreOffice fallback (section 4, step 6) and tell me.
+   fails at the PDF step, add LibreOffice instead (section 4, step 6) and tell me.
    It would mean the build is missing a Word automation module.
 3. **API keys:** a key saved in Settings → Models survives a restart. If the build can't
    reach Credential Manager, it falls back to an encrypted file in the data folder.
@@ -549,7 +550,7 @@ yet. On your first install, check:
 - Developer ID code signing and notarization (macOS), and Windows code signing;
 - tray items Pause, Run discovery and launch-at-login (the tray has Open and Quit only);
 - a "Copy diagnostics" button on the failure screen (it shows the log folder instead);
-- LibreOffice detection and font installation (DK5);
+- font installation (DK5);
 - importing an old data folder from inside the app (DK6; section 5 is the manual
   version);
 - publishing the extension to the Chrome and Edge stores (DK8): each release attaches

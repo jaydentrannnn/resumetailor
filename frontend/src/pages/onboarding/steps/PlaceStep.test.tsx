@@ -3,13 +3,23 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { PlaceStep } from "./PlaceStep";
 
-const api = vi.hoisted(() => ({ getComponents: vi.fn(), addComponent: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getComponents: vi.fn(),
+  addComponent: vi.fn(),
+  getOnboarding: vi.fn(),
+}));
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }));
 vi.mock("../../../api", async (original) => ({
   ...(await original<typeof import("../../../api")>()),
   ...api,
 }));
 vi.mock("../../../state/confirmState", () => ({ useConfirm: () => ({ confirm: vi.fn() }) }));
-vi.mock("../../../components/ConnectServer", () => ({ ConnectServer: () => <p>Code form</p> }));
+vi.mock("../../../components/ConnectServer", () => ({
+  ConnectServer: ({ onConnected }: { onConnected: () => Promise<void> }) => (
+    <button onClick={() => void onConnected()}>Connect</button>
+  ),
+}));
 
 afterEach(() => {
   cleanup();
@@ -49,9 +59,16 @@ it("downloads nothing where Word is", async () => {
   expect(api.addComponent).not.toHaveBeenCalled();
 });
 
-it("stays on the question until it is connected to a server", () => {
+it("connecting answers the question; setup goes on only where it is not done yet", async () => {
   show(true);
   fireEvent.click(screen.getByRole("radio", { name: /On a server/ }));
-  expect(screen.getByText("Code form")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+  api.getOnboarding.mockResolvedValueOnce({ completed: false });
+  const connect = screen.getByRole("button", { name: "Connect" });
+  fireEvent.click(connect);
+  await waitFor(() => expect(api.getOnboarding).toHaveBeenCalledOnce());
+  expect(navigate).not.toHaveBeenCalled();
+  api.getOnboarding.mockResolvedValueOnce({ completed: true });
+  fireEvent.click(connect);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("/"));
 });

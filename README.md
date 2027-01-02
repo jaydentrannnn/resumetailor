@@ -32,8 +32,13 @@ Good to know:
   tray icon.
 - **Your data** lives in `%LOCALAPPDATA%\ResumeTailorData` (profile, resume content,
   templates, outputs, logs). Settings such as the model can go in a `.env` file there.
-- **PDFs** are made with Microsoft Word, so Office must be installed. Without Word, install
-  LibreOffice and put `RESUME_TAILOR_PDF_BACKEND=soffice` in that `.env`.
+- **PDFs** are made with Microsoft Word. Without Word, the app downloads LibreOffice for
+  itself (about 370 MB, no administrator password); Settings → Where it runs shows which one
+  it uses.
+- **On this computer or on a server:** the first question of the setup, and Settings → Where
+  it runs later. With a connection code from whoever runs the server, tailoring, the job
+  search and email checks go on there while your computer is off; you still fill and review
+  forms on your own computer. Setting up a server: [`deploy/README.md`](deploy/README.md).
 - **A model:** have [Ollama](#using-ollama) running, or add an API key in Settings → Models.
 
 The owner's walkthrough (building installers, moving data from a dev checkout, updating,
@@ -390,15 +395,8 @@ by design. Check `docker compose logs cloudflared` for `Registered tunnel connec
 confirm it authenticated; a wrong/missing token or unrouted hostname shows up there, not
 in the browser.
 
-Two things to know once it's up:
-
-- **Don't calibrate through the tunnel.** Calibrating on template install/activate runs
-  several LibreOffice PDF renders inside one HTTP request, which can exceed Cloudflare's
-  fixed 100-second timeout and return a 524. Leave calibrate-on-install/activate
-  unchecked when working remotely and run it locally instead:
-  `docker compose run --rm app python scripts/calibrate.py`.
-- **Uploads are capped at 100 MB** on Cloudflare's free plan — well above any resume
-  `.docx`, noted only so a future failure is attributable.
+**Uploads are capped at 100 MB** on Cloudflare's free plan, well above any resume `.docx`;
+noted only so a future failure is attributable.
 
 ---
 
