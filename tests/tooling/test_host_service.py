@@ -169,7 +169,8 @@ esac
             self.assertEqual(after["last_backup_at"], before["last_backup_at"])
             self.assertFalse(self.slot.exists())
             # A task that is still running keeps its own report.
-            self.host.publish(task={"action": "update", "state": "running", "asked_at": "now"})
+            after["task"] = {"action": "update", "state": "running", "asked_at": "now"}
+            self.report.write_text(json.dumps(after))
             self.slot.write_bytes(b"backup")
             self.run_script("host.py")
             self.assertEqual(json.loads(self.report.read_text())["task"]["action"], "update")
