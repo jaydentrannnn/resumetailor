@@ -300,3 +300,13 @@ def test_a_run_without_a_snapshot_is_not_rescored(run_dir):
     (run_dir / rerender.SNAPSHOT).unlink()
     assert not coverage_rescore._stale(run_dir)
     assert rerender.rescore_coverage(run_dir, _resume_with_second_bullet()) is None
+
+
+def test_a_template_name_from_saved_data_is_never_a_path(run_dir):
+    (run_dir / "main_template.docx").write_bytes(b"not a template")
+    (run_dir / rerender.TEMPLATE).unlink(missing_ok=True)
+    store = rerender.template_store(run_dir)
+    for name in (f"../{run_dir.name}/main_template", str(run_dir / "main_template"), "", None):
+        assert rerender.template_for(run_dir, {"template_sha": name}) is None, name
+    sha = rerender.store_template(run_dir, b"template")
+    assert rerender.template_for(run_dir, {"template_sha": sha}) == store / f"{sha}.docx"

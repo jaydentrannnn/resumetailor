@@ -26,6 +26,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -145,7 +146,7 @@ def template_for(out_dir: Path, snapshot: dict) -> Path | None:
     if legacy.is_file():
         return legacy
     sha = snapshot.get("template_sha")
-    if isinstance(sha, str) and sha:
+    if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha):
         stored = template_store(out_dir) / f"{sha}.docx"
         if stored.is_file():
             return stored

@@ -166,6 +166,17 @@ def test_another_persons_files_cannot_be_touched(fenced):
     assert own.read_text() == "anns"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Only there do two slashes stay two")
+def test_two_leading_slashes_are_the_same_file(fenced):
+    theirs, mine = fenced
+    (mine / "own.txt").write_text("anns")
+    for path in (f"/{theirs}/resume.json", "//proc/self/environ", f"//proc/self/root{theirs}"):
+        with pytest.raises(fence.Refused):
+            os.open(path, os.O_RDONLY)
+    with open(f"/{mine}/own.txt") as own:
+        assert own.read() == "anns"
+
+
 def test_the_accounts_the_log_and_older_files_cannot_be_read(fenced, on_server):
     root, output = config.base_root("DATA_ROOT"), config.base_root("OUTPUT_ROOT")
     (output / "logs").mkdir(parents=True)

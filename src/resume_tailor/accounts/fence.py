@@ -100,6 +100,8 @@ def _check(raw: Any, event: str, mode: str) -> None:
     if isinstance(raw, int) or raw is None:
         return
     text = os.path.abspath(os.fsdecode(raw))
+    if text.startswith("//"):  # Linux keeps two leading slashes, and opens the same file
+        text = text[1:]
     if text.startswith("/proc/"):
         parts = text.split("/")
         if parts[-1] not in _PROC_OK or {"root", "cwd", "fd", "task"} & set(parts):
