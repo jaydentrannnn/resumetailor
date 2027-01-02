@@ -61,6 +61,7 @@ _DIR_VARS = {
     "RESUME_TAILOR_TEMPLATES_DIR": "templates",
     "RESUME_TAILOR_OUTPUT_DIR": "output",
     "RESUME_TAILOR_CACHE_DIR": "cache",
+    "RESUME_TAILOR_COMPONENTS_DIR": "components",
 }
 
 

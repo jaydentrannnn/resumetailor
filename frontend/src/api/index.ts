@@ -9,6 +9,7 @@ export * from "./admin";
 export * from "./jobs";
 export * from "./settings";
 export * from "./homeServer";
+export * from "./components";
 export * from "./resume";
 export * from "./templates";
 export * from "./libraries";

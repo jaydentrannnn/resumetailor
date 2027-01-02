@@ -1606,8 +1606,11 @@ The panel is a mode of the Resume view with a live draft preview:
   the model doesn't optimise right up to the edge. `bullet_checks.widowed()` then catches
   survivors and `_polish` re-cuts only those, accepted only if strictly shorter and no
   longer widowed.
-- **PDF rendering** goes through `convert.py`, selected by `config.PDF_BACKEND` (`word` on
-  Windows by default, `soffice` in Docker/Linux). Fit constants are per-backend *and*
+- **PDF rendering** goes through `convert.py`, selected by `config.PDF_BACKEND` (`word`
+  where Word is installed, else `soffice`; `refresh_pdf_engine` looks again without a restart).
+  Settings › Home server › PDF maker adds LibreOffice on Windows and Mac
+  (`components/libreoffice.py`, routes `/api/components`), into `COMPONENTS_ROOT`
+  (`<app data>/components`); with Word there too, `pdf_engine.txt` in it holds the choice. Fit constants are per-backend *and*
   per-profile, under `<active profile>/calibration/<backend>.json`. LibreOffice's
   calibration is trustworthy specifically because the container vendors the exact same font
   files Word used for the baseline PDFs (`docker/fonts/`), not metric-compatible

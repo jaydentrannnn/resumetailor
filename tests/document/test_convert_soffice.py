@@ -150,7 +150,7 @@ def test_run_soffice_not_found_raises_helpful_error(monkeypatch, tmp_path):
     docx = tmp_path / "resume.docx"
     docx.write_bytes(b"PK")
     monkeypatch.setattr(convert.sys, "platform", "darwin")
-    with pytest.raises(RuntimeError, match="Install LibreOffice or set SOFFICE_BINARY"):
+    with pytest.raises(RuntimeError, match="Settings > Home server, or set SOFFICE_BINARY"):
         convert._run_soffice(docx, tmp_path, tmp_path / "profile")
 
     monkeypatch.setattr(convert.sys, "platform", "linux")

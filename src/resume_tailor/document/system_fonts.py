@@ -154,6 +154,15 @@ def installed() -> list[str]:
     return found
 
 
+def _bundled(soffice: str) -> list[str]:
+    """Families LibreOffice brings in its own folder, which the system does not list."""
+    root = Path(soffice).parent.parent
+    folders = (root / "share" / "fonts" / "truetype", root / "Resources" / "fonts" / "truetype")
+    return [name for folder in folders if folder.is_dir()
+            for file in folder.iterdir() if file.suffix.lower() in _FONT_SUFFIXES
+            for name in families_in(file)]
+
+
 # These families preserve the original line breaks in LibreOffice.
 _SUBSTITUTES = (
     ("Calibri", "Carlito"), ("Cambria", "Caladea"), ("Arial", "Liberation Sans"),
@@ -178,6 +187,7 @@ def template_warning(template: Path | None = None) -> str:
         have = {name.casefold() for name in installed()}
         if not have:
             return ""  # no reliable inventory
+        have.update(name.casefold() for name in _bundled(config.SOFFICE_BINARY))
         for pair in _SUBSTITUTES:
             names = {name.casefold() for name in pair}
             if names & have:

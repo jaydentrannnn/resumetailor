@@ -73,6 +73,7 @@ _EXTENSION_SCHEMES = frozenset({"chrome-extension", "moz-extension", "safari-web
 #: others act on the computer the app runs on.
 _NOT_ON_SERVER = (
     "/api/extension/", "/api/extension-pairings", "/api/desktop/", "/api/vertex/auth",
+    "/api/components",
     "/docs", "/redoc", "/openapi.json",
 )
 

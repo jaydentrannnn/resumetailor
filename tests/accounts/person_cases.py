@@ -127,6 +127,7 @@ GET = [
     "admin/shared-keys",
     "admin/models",
     "admin/log",
+    "components",
 ]
 
 DELETE = [
@@ -152,6 +153,7 @@ DELETE = [
     "admin/people/{person_id}/mailbox",
     "admin/archives/{archive_id}",
     "admin/shared-keys/{provider}",
+    "components/{part_id}",
 ]
 
 POST = [
@@ -197,13 +199,15 @@ POST = [
     "account/sign-out",
     "admin/people/{person_id}/sign-in-link",
     "admin/people/{person_id}/laptop-code",
+    "components/{part_id}",
+    "components/{part_id}/cancel",
 ]
 
 
 def arguments(server, path):
     ids = server.ids.copy()
     ids.update(kind="resume-pdf", action="open", flow_id=server.ann.id, pairing_id=server.ann.id)
-    ids.update(person_id=server.ann.id, archive_id=server.ann.id, provider="gemini",
+    ids.update(person_id=server.ann.id, archive_id=server.ann.id, provider="gemini", part_id="libreoffice",
                profile=ids["workspace_id"], run=server.ann.run, file="resume.pdf")
     if "attempts/" in path:
         ids["name"] = "tailored.pdf"
@@ -325,6 +329,7 @@ def inputs(server):
         "POST data/reset": dict(confirm=name),
         "PUT onboarding": dict(field="cs"),
         "POST home-server/connect": dict(code=ann.id),
+        "PUT components/pdf-engine": dict(engine="soffice"),
         "POST jd/fetch": dict(url=path),
         "PUT answer-memory/{answer_id}": dict(answer=path),
         "POST answer-memory": dict(label="Which project?", answer=path),

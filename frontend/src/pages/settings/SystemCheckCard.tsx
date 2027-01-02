@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { testModel, testPdf, type CheckResult } from "../../api";
 import { Button, Card } from "../../components/ui";
 import { emitAppEvent } from "../../lib/appEvents";
 import { describe } from "../../lib/errors";
 import { useRunState } from "../../state/runState";
+import { useServer } from "../../state/serverMode";
 import { GLOSSARY } from "../../lib/glossary";
 import { CheckResultLine } from "./CheckResultLine";
 
@@ -29,6 +31,7 @@ export function SystemCheckCard() {
   const [results, setResults] = useState<Partial<Record<CheckId, CheckResult>> | null>(null);
   const [running, setRunning] = useState(false);
   const engine = config?.pdf_backend ?? "";
+  const server = useServer();
 
   async function run() {
     setRunning(true);
@@ -59,15 +62,10 @@ export function SystemCheckCard() {
             <li key={check.id}>
               <p className="text-sm font-medium">{check.label}</p>
               {results[check.id] && <CheckResultLine result={results[check.id]!} />}
-              {check.id === "pdf" && engine === "soffice" && !results.pdf?.ok && (
-                <a
-                  className="rt-link mt-1 inline-block text-sm"
-                  href="https://www.libreoffice.org/download/download/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Get LibreOffice (free)
-                </a>
+              {check.id === "pdf" && !server && !results.pdf?.ok && (
+                <Link className="rt-link mt-1 inline-block text-sm" to="/settings?tab=home-server">
+                  Add LibreOffice (free)
+                </Link>
               )}
             </li>
           ))}

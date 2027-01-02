@@ -23,6 +23,12 @@ def test_missing_and_metric_compatible_fonts(tmp_path, monkeypatch):
     warning = system_fonts.template_warning()
     assert "Missing Body" in warning and "Calibri" not in warning and "Installed" not in warning
     assert warning == template_info.info().font_warning
+    fonts = tmp_path / "office" / "share" / "fonts" / "truetype"
+    fonts.mkdir(parents=True)
+    (fonts / "own.ttf").write_bytes(b"x")
+    monkeypatch.setattr(config, "SOFFICE_BINARY", str(tmp_path / "office" / "program" / "soffice"))
+    monkeypatch.setattr(system_fonts, "families_in", lambda path: ["Missing Body"])
+    assert not system_fonts.template_warning()  # LibreOffice brings it
     monkeypatch.setattr(config, "PDF_BACKEND", "word")
     assert not system_fonts.template_warning()
     monkeypatch.setattr(config, "PDF_BACKEND", "soffice")

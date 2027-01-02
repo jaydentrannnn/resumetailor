@@ -172,10 +172,10 @@ def _profile_uri(profile: Path) -> str:
 
 
 def _run_soffice(
-    docx_path: Path, outdir: Path, profile: Path, target: str = "pdf"
+    docx_path: Path, outdir: Path, profile: Path, target: str = "pdf", binary: str | None = None
 ) -> subprocess.CompletedProcess:
     cmd = [
-        config.SOFFICE_BINARY,
+        binary or config.SOFFICE_BINARY,
         f"-env:UserInstallation={_profile_uri(profile)}",
         "--headless",
         "--norestore",
@@ -195,8 +195,8 @@ def _run_soffice(
         )
     except FileNotFoundError as exc:
         msg = f"LibreOffice binary not found at {config.SOFFICE_BINARY!r}."
-        if sys.platform == "darwin":
-            msg += " Install LibreOffice or set SOFFICE_BINARY."
+        if sys.platform in ("darwin", "win32"):
+            msg += " Add it in Settings > Home server, or set SOFFICE_BINARY."
         else:
             msg += " Install libreoffice-writer or set SOFFICE_BINARY."
         raise RuntimeError(msg) from exc
@@ -257,6 +257,23 @@ def _convert_soffice(docx_path: Path, pdf_path: Path, *, keep_active: bool) -> N
 
     if produced != pdf_path:
         produced.replace(pdf_path)
+
+
+def try_soffice(binary: str) -> None:
+    """Raise `RuntimeError` unless this copy of LibreOffice turns a document into a PDF."""
+    import docx
+
+    with tempfile.TemporaryDirectory(prefix=f"{_PROFILE_PREFIX}try_") as tmp:
+        source = Path(tmp) / "test.docx"
+        document = docx.Document()
+        document.add_paragraph("ResumeTailor PDF engine test.")
+        document.save(source)
+        completed = _run_soffice(source, Path(tmp), Path(tmp) / "profile", binary=binary)
+        if not (Path(tmp) / "test.pdf").exists():
+            raise RuntimeError(
+                f"no PDF was made (exit {completed.returncode}) "
+                f"{completed.stderr.strip()[:200]}".strip()
+            )
 
 
 _BACKENDS = {"word": _convert_word, "soffice": _convert_soffice}

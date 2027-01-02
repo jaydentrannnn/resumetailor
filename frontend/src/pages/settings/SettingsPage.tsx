@@ -5,6 +5,7 @@ import { CommandBar, Page, Tabs, TileLayout } from "../../components/ui";
 import { WIDE, useMediaQuery } from "../../lib/useMediaQuery";
 import { useUiMode } from "../../lib/uiMode";
 import { HomeServerSection } from "./HomeServerSection";
+import { PdfMakerCard } from "./PdfMakerCard";
 import { AboutSection } from "./AboutSection";
 import { AgentsSection } from "./AgentsSection";
 import { AiSection } from "./AiSection";
@@ -76,7 +77,12 @@ export function SettingsPage() {
             {tab === "ai" && <AiSection />}
             {tab === "appearance" && <AppearanceSection />}
             {tab === "data" && <DataSection />}
-            {tab === "home-server" && <HomeServerSection />}
+            {tab === "home-server" && (
+              <>
+                <HomeServerSection />
+                <PdfMakerCard />
+              </>
+            )}
             {tab === "browser" && <BrowserSection />}
             {tab === "email" &&
               (account?.mail_allowed === false ? (

@@ -138,6 +138,7 @@ Docs cite bare module names (`fit.py`, `render.py`); the few that repeat across 
 | `infra/` | `llm`, `fake_llm`, `logs`, `secret_store`, `atomic` (unique-temp atomic writes), `polite_fetch` (+ `robots`; the one door for page fetches: public addresses only, robots.txt honoured), `housekeeping`, `desktop_main`, `desktop_update` |
 | `research/` | facts about the market, never resume support: `pay_parse` (posted pay ranges with currency and period), `pay_level` (role family and level from a title), `pay_index` (ranges across saved postings), `pay_import` (CSV/XLSX pay data, app-wide), `pay_bench` (pay for similar roles); company research: `web_search` (Brave/Tavily, company name only), `pages` (fetched page → guarded text), `company_sources`, `company_store` (app-wide), `company_run` — the LLM call is `pipeline/company_research` |
 | `accounts/` | the people on a home server: `store` (accounts and hashed sign-ins), `acting` (`acting_as`, `each_person`), `fence` (refuses another person's files), `permissions` (each person's limits), `storage`, `ai_access` + `spending` (the owner's AI key and its monthly limit), `archive` (removing someone), `admin_log`, `host` (asks the computer for a backup or update), `python -m resume_tailor.accounts` (the owner's command). A desktop has none |
+| `components/` | large parts the desktop app downloads itself, so the installer stays small: `download` (resumed, fingerprint-checked), `manager` (one at a time, progress, `installed.json` written last), `libreoffice` (pinned version, no administrator password; `web/pdf_engine.py` switches to it). `config.PDF_BACKEND` is Word where installed, else LibreOffice. A server has none |
 | `link/` | a home server and the laptop app linked to it: `models` (what goes over the wire), `settings` (connection code), `server_side` + `server_results` (the server), `client_side` + `exchange` + `bundles` + `remote` (the laptop). `config.is_server()` says which one runs; the laptop always makes the call. Setup scripts and the owner's guide: `deploy/` |
 | `apply/`, `web/`, `mcp_server/`, `storage/`, `library_seeds/` | see their own `CLAUDE.md` / docstrings |
 
@@ -248,7 +249,7 @@ user's own open Word (`convert._convert_word`).
   puts the schema in the prompt and escalates on **parse failure, not status code**; on the
   OpenAI-compatible path `MAX_TOKENS` is only the starting request (escalation memoised in
   `llm._LEARNED_CEILING`).
-- **PDF backend**: `config.PDF_BACKEND` (`word` on Windows, `soffice` in Docker); fit
+- **PDF backend**: `config.PDF_BACKEND` (`word` where Word is installed, else `soffice`); fit
   constants are per-backend *and* per-profile. The calibrate render-anchor check is a
   per-workspace recorded baseline, not fixed numbers (`docs/REFERENCE.md` §6).
 - **`output/`, `data/`, `templates/` are gitignored** (PII) — if `git add -A` stages

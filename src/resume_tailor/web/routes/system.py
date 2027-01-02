@@ -138,6 +138,12 @@ def last_pdf_check() -> dict[str, Any] | None:
     return _PDF_CHECK
 
 
+def forget_pdf_check() -> None:
+    """The engine changed, so what the last test said no longer holds."""
+    global _PDF_CHECK
+    _PDF_CHECK = None
+
+
 @router.post("/api/pdf/test")
 def test_pdf() -> dict[str, Any]:
     """Convert a one-line document with the configured PDF engine and time it."""

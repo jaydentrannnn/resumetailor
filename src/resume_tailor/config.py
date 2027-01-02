@@ -68,6 +68,11 @@ _ROOTS: dict[str, Path] = {
 }
 _ROOTS["CACHE_ROOT"] = _dir_from_env("RESUME_TAILOR_CACHE_DIR", _ROOTS["OUTPUT_ROOT"])
 
+#: Large parts the app downloaded for itself (`components`): one copy for the computer.
+COMPONENTS_ROOT = _dir_from_env(
+    "RESUME_TAILOR_COMPONENTS_DIR", _ROOTS["DATA_ROOT"] / "components"
+)
+
 
 def is_server() -> bool:
     """Whether this copy runs on a home server (``RESUME_TAILOR_ROLE=server``): it finds,
@@ -1387,9 +1392,10 @@ PDF_BACKENDS = ("word", "soffice")
 
 
 def _default_pdf_backend() -> str:
-    """Pick a converter for this machine: Word on Windows, LibreOffice elsewhere.
+    """Pick a converter for this machine: Word where it is installed, else LibreOffice.
 
-    Overridable with RESUME_TAILOR_PDF_BACKEND, which is how a Windows developer can test
+    LibreOffice also wins on a computer whose Word cannot make a PDF (an expired trial):
+    the user added it there for that (`PDF_ENGINE_CHOICE`). Overridable with RESUME_TAILOR_PDF_BACKEND, which is how a Windows developer can test
     the container's engine without a container.
     """
     requested = os.environ.get("RESUME_TAILOR_PDF_BACKEND", "auto").strip().lower()
@@ -1400,13 +1406,54 @@ def _default_pdf_backend() -> str:
             f"RESUME_TAILOR_PDF_BACKEND must be one of {PDF_BACKENDS} or 'auto', "
             f"got {requested!r}"
         )
-    return "word" if platform.system() == "Windows" else "soffice"
+    if not word_installed():
+        return "soffice"
+    chosen = _saved_pdf_engine() == "soffice" and shutil.which(_default_soffice_binary())
+    return "soffice" if chosen else "word"
+
+
+def word_installed() -> bool:
+    """Whether this Windows computer has the Word that `convert` can drive."""
+    if platform.system() != "Windows":
+        return False
+    import winreg
+
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"Word.Application\CLSID"))
+    except OSError:
+        return False
+    return True
+
+
+#: Holds "word" or "soffice" where both are there and the user picked one.
+PDF_ENGINE_CHOICE = "pdf_engine.txt"
+
+
+def _saved_pdf_engine() -> str:
+    try:
+        return (COMPONENTS_ROOT / PDF_ENGINE_CHOICE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def downloaded_soffice() -> str | None:
+    """The LibreOffice this app downloaded (`components.libreoffice`), if any."""
+    for marker in sorted(COMPONENTS_ROOT.glob("libreoffice-*/installed.json"), reverse=True):
+        try:
+            binary = marker.parent / json.loads(marker.read_text(encoding="utf-8"))["binary"]
+        except (OSError, ValueError, KeyError):
+            continue
+        if binary.is_file():
+            return str(binary)
+    return None
 
 
 def _default_soffice_binary() -> str:
-    """Find the LibreOffice executable: env var, PATH, or standard OS install paths."""
+    """Find LibreOffice: env var, the app's own copy, PATH, or the usual install folders."""
     if env_val := os.environ.get("SOFFICE_BINARY"):
         return env_val
+    if own := downloaded_soffice():
+        return own
     if found := (shutil.which("soffice") or shutil.which("libreoffice")):
         return found
     if platform.system() == "Darwin":
@@ -1770,6 +1817,20 @@ def run_in_context[T](fn: Callable[..., T]) -> Callable[..., T]:
 
 def submit_in_context[T](executor: Executor, fn: Callable[..., T], *args: Any) -> Future[T]:
     return executor.submit(run_in_context(fn), *args)
+
+
+def refresh_pdf_engine() -> bool:
+    """Look again for Word and LibreOffice after one was added or removed. Returns whether
+    the engine changed; the page-fit numbers then belong to the other one. Call only while
+    nothing is being tailored."""
+    global PDF_BACKEND, SOFFICE_BINARY
+    before = PDF_BACKEND
+    SOFFICE_BINARY = _default_soffice_binary()
+    PDF_BACKEND = _default_pdf_backend()
+    if PDF_BACKEND == before:
+        return False
+    reload_calibration()
+    return True
 
 
 def reload_calibration() -> tuple[int, int, str, str | None]:

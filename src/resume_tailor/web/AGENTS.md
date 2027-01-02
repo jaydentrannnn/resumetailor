@@ -69,6 +69,8 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   `template_uploads`, `template_install`, `template_defaults`; `template_migration` (startup
   switch of fixed templates to generic, with backup/revert) and `section_title_sync`
   (template headings → resume section titles).
+- `pdf_engine.py` — Word or LibreOffice, switched only while nothing is tailored, then page fit
+  is measured again; `routes/components.py` adds and removes LibreOffice (not on a server).
 - `schemas.py` — request/response models (keep in sync with `frontend/src/api/`).
 - `routes/` — one router module per area; `routes/run_lookup.py` is the shared run/artifact
   lookup (helpers, no router) used by `jobs` and `applications`. Routers: `jobs`,

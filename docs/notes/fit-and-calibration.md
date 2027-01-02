@@ -472,3 +472,23 @@ Choices:
 - **How:** The office package is standard library plus `uno`, started with Debian's `python3-uno`. Protocol: kind, length, bytes in; status, length, bytes out. Documents open hidden and read-only; macros never run; links are not updated. Writer is restarted on timeout, crash, and after 100 documents. The failed request is retried once, then `convert.py` raises `RuntimeError`.
 - **Proof:** `scripts/prove_office.py` in image `rt-office-test`. classic, compact, business and four synthetic resumes matched one-shot page and line counts. One-shot first 3.221s, later median 2.194s. Service first 0.264s (Writer already started by the health check), later median 0.247s. After 200 documents the office container used 91.3MiB of 1GiB.
 - **Desktop:** Unchanged unless `RESUME_TAILOR_OFFICE_SOCKET` is set. Without that socket a server still refuses .doc/.odt/.rtf.
+
+### 2027-01-01: the app adds LibreOffice itself
+
+A new computer without Word could not make a PDF until somebody installed LibreOffice by
+hand. Now one button in Settings does it.
+
+- **No administrator password.** `msiexec /a` only unpacks the official installer into a
+  folder; on a Mac the program is copied out of the disk image. Tested on Windows with the
+  real files; the Mac part has unit tests only until a Mac run.
+- **One pinned version, two addresses.** The main site keeps only the newest versions, so the
+  archive is second. The archived files were built again and have their own fingerprints.
+- **Most of the 1.6 GB is dropped** (help, spelling, clip art, translations): 0.6 GB stay.
+  Dropping the 120 language settings also took a page check from 8 seconds to 2.4, since
+  LibreOffice reads them all at each start.
+- **The fonts move into its own folder.** The normal installer puts Carlito, Caladea and the
+  Liberation family into Windows; the unpacked copy would otherwise not find them.
+- **With Word there too, adding LibreOffice also switches to it**: nobody adds it unless Word
+  did not work (an expired trial opens documents but cannot save a PDF).
+- A Wi-Fi sign-in page answered every retry and kept the download going forever in a test, so
+  an answer of the wrong size is refused at once.
