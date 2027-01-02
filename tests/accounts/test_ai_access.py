@@ -280,13 +280,34 @@ def test_requests_at_the_same_moment_cannot_pass_the_limit(bea, provider, monkey
 
     watcher = threading.Thread(target=watch)
     watcher.start()
-    with ThreadPoolExecutor(20) as pool:
-        worked = sum(pool.map(one, range(20)))
-    watching.set()
-    watcher.join()
+    try:
+        with ThreadPoolExecutor(20) as pool:
+            worked = sum(pool.map(one, range(20)))
+    finally:
+        watching.set()
+        watcher.join()
     assert 0 < worked < 20
     assert max(seen) <= limit and spending.usage(bea).usd <= limit
     assert spending.usage(bea).requests == worked
+
+
+def test_a_long_wait_for_the_account_list_loses_no_answer(bea, monkeypatch):
+    monkeypatch.setattr(store, "_BUSY_S", 0.05)
+    record = spending.set_aside(bea, "m", (1, 1), input_tokens=9, output_tokens=9, monthly_usd=1)
+    held, done = threading.Event(), threading.Event()
+
+    def busy():
+        with store._changing():
+            held.set()
+            done.wait(0.5)
+
+    other = threading.Thread(target=busy)
+    other.start()
+    held.wait()
+    spending.settle(record, (1, 1), 3, 4)
+    done.set()
+    other.join()
+    assert spending.usage(bea).output_tokens == 4
 
 
 def test_one_persons_limit_is_not_anothers(bea, provider):

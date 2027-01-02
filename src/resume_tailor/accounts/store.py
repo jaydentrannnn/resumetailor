@@ -16,6 +16,7 @@ import hashlib
 import re
 import secrets
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, fields
@@ -152,6 +153,12 @@ private_files = fence.accounts_open
 #: Databases this process has brought up to date.
 _migrated: set[Path] = set()
 
+#: Seconds SQLite waits for another process's change (the owner's command).
+_BUSY_S = 5.0
+#: This process's changes take turns here, however long that is. Left to SQLite, one of
+#: many at once can run out of time, and an AI answer that was paid for would be lost.
+_TURN = threading.RLock()
+
 
 @contextmanager
 def _open() -> Iterator[sqlite3.Connection]:
@@ -159,7 +166,7 @@ def _open() -> Iterator[sqlite3.Connection]:
     file = path()
     with fence.accounts_open():
         file.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(file, timeout=5, isolation_level=None)) as conn:
+        with closing(sqlite3.connect(file, timeout=_BUSY_S, isolation_level=None)) as conn:
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys=ON")
             if file not in _migrated:
@@ -184,7 +191,7 @@ def _transaction(conn: sqlite3.Connection) -> Iterator[None]:
 @contextmanager
 def _changing() -> Iterator[sqlite3.Connection]:
     """A connection in its own write transaction; commits unless the block raises."""
-    with _open() as conn, _transaction(conn):
+    with _TURN, _open() as conn, _transaction(conn):
         yield conn
 
 
