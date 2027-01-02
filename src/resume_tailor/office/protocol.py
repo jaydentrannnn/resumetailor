@@ -7,6 +7,9 @@ from time import monotonic, sleep
 
 SOCKET = "/run/office/convert.sock"
 TIMEOUT = 45
+_CONNECT = 5
+#: How long a caller waits for one document: the service tries it twice.
+_WAIT = 2 * TIMEOUT + 10
 #: How long a caller waits for a service that Docker is starting again.
 RESTART = 20
 MAX_INPUT = 16 << 20
@@ -62,10 +65,12 @@ def request(address: str, kind: int, data: bytes) -> bytes:
     while True:
         try:
             with socket.socket(socket.AF_UNIX) as conn:
-                conn.settimeout(5)
+                conn.settimeout(_CONNECT)
                 conn.connect(address)
+                # The service reads a document only after the one before it is finished.
+                conn.settimeout(_WAIT)
                 send(conn, kind, data)
-                code, result = receive(conn, reply=True, timeout=2 * TIMEOUT + 10)
+                code, result = receive(conn, reply=True, timeout=_WAIT)
             break
         except OSError as exc:
             gone = isinstance(exc, (ConnectionError, FileNotFoundError))

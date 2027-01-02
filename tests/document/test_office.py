@@ -4,6 +4,7 @@ import os
 import socket
 import struct
 import threading
+import time
 from contextlib import closing
 
 import pytest
@@ -126,6 +127,27 @@ def test_a_service_that_is_starting_again_is_waited_for(tmp_path, monkeypatch):
     thread.start()
     assert wire.request(address, wire.PDF, b"PK") == b"%PDF-1"
     thread.join()
+
+
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="Unix sockets")
+def test_a_large_document_waits_while_the_service_is_busy(tmp_path, monkeypatch):
+    monkeypatch.setattr(wire, "_CONNECT", 0.1)
+    address, large = str(tmp_path / "s"), b"PK" * (2 << 20)
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(address)
+        listener.listen()
+
+        def serve():
+            conn, _ = listener.accept()
+            time.sleep(0.5)  # the document before it
+            with conn:
+                assert wire.receive(conn, reply=False, timeout=5) == (wire.PDF, large)
+                wire.send(conn, wire.OK, b"%PDF-1")
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        assert wire.request(address, wire.PDF, large) == b"%PDF-1"
+        thread.join()
 
 
 def test_dead_service_degrades_instead_of_local_fallback(tmp_path, monkeypatch):
