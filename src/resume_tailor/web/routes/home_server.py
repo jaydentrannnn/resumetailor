@@ -43,6 +43,8 @@ def connect(body: Annotated[Any, Body()] = None) -> client_side.State:
         return client_side.connect(
             wanted.code.get_secret_value(), wanted.keep, accept_notice=wanted.accept_notice
         )
+    except (OSError, secret_store.SecretStoreError):
+        raise HTTPException(409, "We couldn’t save the connection. Try again.") from None
     except settings.LinkError as exc:
         raise HTTPException(422, str(exc)) from None
     except Problem as exc:

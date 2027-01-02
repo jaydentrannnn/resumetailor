@@ -21,6 +21,19 @@ def connection(monkeypatch):
     )
 
 
+def secrets():
+    """Every saved secret of a connection, as the store holds it."""
+    return [v for k, v in secret_store.backend().values.items() if k.startswith("server_link:")]
+
+
+def refuse(*_args, **_kwargs):
+    raise secret_store.SecretStoreError("locked")
+
+
+def no_room(*_args, **_kwargs):
+    raise OSError("disk full")
+
+
 def test_a_code_gives_back_the_same_connection(connection):
     read = settings.read_code(settings.make_code(connection))
     assert (read.url, read.token, read.access_id, read.access_secret) == (
@@ -72,10 +85,9 @@ def test_other_addresses_are_refused(url):
 
 def test_saving_keeps_every_secret_out_of_the_file(connection):
     settings.save(connection)
-    text = settings._path().read_text(encoding="utf-8")
-    assert json.loads(text) == {
-        "url": connection.url, "workspace_id": "mine", "server_workspace_id": "",
-    }
+    saved = json.loads(settings._path().read_text(encoding="utf-8"))
+    assert saved.pop("key") not in (TOKEN, "")
+    assert saved == {"url": connection.url, "workspace_id": "mine", "server_workspace_id": ""}
     assert settings.load() == connection
     assert TOKEN not in repr(connection) and "access-secret" not in repr(connection)
 
@@ -84,7 +96,7 @@ def test_forgetting_removes_the_secrets_too(connection):
     settings.save(connection)
     settings.forget()
     assert settings.load() is None
-    assert secret_store.get("server_link:token") is None
+    assert not secrets()
 
 
 def test_only_the_profile_it_was_made_for_is_linked(connection, monkeypatch):
@@ -105,3 +117,39 @@ def test_replacing_a_connection_drops_old_access_keys(connection):
     settings.save(connection)
     settings.save(settings.Connection("http://127.0.0.1:8000", "new", workspace_id="mine"))
     assert settings.load().headers() == {"X-RT-Token": "new"}
+    assert len(secrets()) == 1 and TOKEN not in secrets()[0]
+
+
+@pytest.mark.parametrize("broken", [
+    (secret_store, "set", refuse), (settings.atomic, "write_text", no_room),
+])
+def test_a_failed_change_never_sends_the_new_token_to_the_old_server(
+    connection, monkeypatch, broken
+):
+    settings.save(connection)
+    new = settings.Connection("https://new.example", "new", workspace_id="mine")
+    with monkeypatch.context() as m, pytest.raises((secret_store.SecretStoreError, OSError)):
+        m.setattr(*broken)
+        settings.save(new)
+    settings._read_last = None  # the app started again
+    assert settings.load() == connection and len(secrets()) == 1
+
+
+def test_a_stop_in_the_middle_of_a_change_leaves_the_old_connection(connection, monkeypatch):
+    """The new secret is saved, and then the computer goes off."""
+    settings.save(connection)
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+        m.setattr(settings.atomic, "write_text", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+        m.setattr(secret_store, "delete", refuse)
+        settings.save(settings.Connection("https://new.example", "new", workspace_id="mine"))
+    settings._read_last = None
+    assert settings.load() == connection
+
+
+def test_an_older_copy_of_the_file_gets_no_newer_token(connection):
+    settings.save(connection)
+    older = settings._path().read_text(encoding="utf-8")
+    settings.save(settings.Connection("https://new.example", "new", workspace_id="mine"))
+    settings._path().write_text(older, encoding="utf-8")
+    settings._read_last = None
+    assert settings.load() is None

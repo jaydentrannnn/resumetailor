@@ -124,10 +124,9 @@ def connect(
             with _remote(connection) as remote:
                 backup = laptop_copy.connect(remote, keep, status.content)
         except BaseException:
+            settings.forget()  # first, so a failure below leaves it connected to neither
             if before:
                 settings.save(before)
-            else:
-                settings.forget()
             raise
         _matched = False
         _state = State(

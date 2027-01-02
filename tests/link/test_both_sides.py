@@ -5,13 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from resume_tailor import config, workspace
 from resume_tailor.accounts import acting
 from resume_tailor.accounts import store as account_store
 from resume_tailor.apply.answers import answer_memory, profile
+from resume_tailor.infra import secret_store
 from resume_tailor.link import client_side as laptop
 from resume_tailor.link import copies, settings
+from resume_tailor.web.app import app
 from tests.link.two_sides import PASSWORD, answers, fill, name
 
 # ---- The first time ----------------------------------------------------------------------
@@ -91,6 +94,37 @@ def test_a_first_copy_that_fails_leaves_the_laptop_unconnected(both, monkeypatch
     with pytest.raises(laptop.Problem):
         laptop.connect(both.code, "server")
     assert name() == "Mine" and not settings.load()
+
+
+def test_a_change_of_server_that_fails_and_cannot_be_undone_connects_to_neither(
+    connected, monkeypatch
+):
+    """Otherwise the next sync takes the new server's copy without having asked."""
+    monkeypatch.setattr(copies, "unpack", lambda *_: (_ for _ in ()).throw(copies.BadCopy("x")))
+    real, saved = settings.save, []
+
+    def save(connection):
+        if saved:
+            raise secret_store.SecretStoreError("locked")
+        saved.append(connection)
+        real(connection)
+
+    monkeypatch.setattr(settings, "save", save)
+    fill("Mine")
+    with pytest.raises((laptop.Problem, secret_store.SecretStoreError)):
+        laptop.connect(connected.code, "server")
+    assert saved and name() == "Mine" and not settings.load()
+
+
+def test_a_connection_that_cannot_be_saved_says_so(both, monkeypatch):
+    def refuse(*_args):
+        raise secret_store.SecretStoreError("keychain write failed: tok-secret")
+
+    monkeypatch.setattr(secret_store, "set", refuse)
+    with TestClient(app, base_url="http://127.0.0.1") as page:
+        said = page.post("/api/home-server/connect", json={"code": both.code})
+    assert said.status_code == 409 and "save the connection" in said.json()["detail"]
+    assert "tok-secret" not in said.text and not settings.load()
 
 
 # ---- While connected ---------------------------------------------------------------------

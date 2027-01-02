@@ -2,7 +2,9 @@
 
 One connection per data folder, tied to the profile it was made for: another profile on
 the same laptop stays unlinked. The address is in ``<DATA_ROOT>/server_link.json``; the
-token and the Cloudflare Access keys are in the secret store, never in a file.
+token and the Cloudflare Access keys are in the secret store, never in a file. The file
+names the one secret that belongs to its address, so writing it changes both at once: a
+token is never sent to the address of another connection.
 
 A connection code is one line the server prints for one person's laptop (``python -m
 resume_tailor.accounts code <name> <address>``) and the student pastes into
@@ -15,6 +17,8 @@ import base64
 import binascii
 import ipaddress
 import json
+import uuid
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -122,30 +126,45 @@ def _path() -> Path:
     return config.DATA_ROOT / FILENAME
 
 
-def _secret(name: str) -> str:
-    return f"server_link:{name}"
+def _secret(key: object) -> str:
+    return f"server_link:{key}"
+
+
+def _key() -> str:
+    """Which secret the saved connection uses; empty when there is no connection."""
+    try:
+        return str(json.loads(_path().read_text(encoding="utf-8"))["key"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
 
 
 def save(connection: Connection) -> None:
-    """Store ``connection``. Raises `secret_store.SecretStoreError` when the secrets
-    cannot be kept, and then saves nothing."""
-    for name in _SECRETS:
-        value = getattr(connection, name)
-        if value:
-            secret_store.set(_secret(name), value)
-        else:
-            secret_store.delete(_secret(name))
-    atomic.write_text(_path(), json.dumps({
-        "url": connection.url, "workspace_id": connection.workspace_id,
-        "server_workspace_id": connection.server_workspace_id,
-    }, indent=2) + "\n")
+    """Store ``connection``. When anything fails, the one saved before stays as it was;
+    `secret_store.SecretStoreError` says the secrets cannot be kept."""
+    before, key = _key(), uuid.uuid4().hex
+    secret_store.set(
+        _secret(key), json.dumps({name: getattr(connection, name) for name in _SECRETS})
+    )
+    try:
+        atomic.write_text(_path(), json.dumps({
+            "url": connection.url, "workspace_id": connection.workspace_id,
+            "server_workspace_id": connection.server_workspace_id, "key": key,
+        }, indent=2) + "\n")
+    except BaseException:
+        with suppress(secret_store.SecretStoreError):
+            secret_store.delete(_secret(key))
+        raise
+    if before:
+        with suppress(secret_store.SecretStoreError):  # nothing uses it any more
+            secret_store.delete(_secret(before))
 
 
 def forget() -> None:
     """Remove the connection and its secrets. Applications already here stay."""
+    key = _key()
     _path().unlink(missing_ok=True)
-    for name in _SECRETS:
-        secret_store.delete(_secret(name))
+    if key:
+        secret_store.delete(_secret(key))
 
 
 #: The last connection read, by its file's path and time: every page request asks, and the
@@ -174,11 +193,10 @@ def _load(path: Path) -> Connection | None:
         raw = json.loads(path.read_text(encoding="utf-8"))
         url, workspace_id = str(raw["url"]), str(raw.get("workspace_id") or "")
         server_workspace_id = str(raw.get("server_workspace_id") or "")
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    try:
-        token, access_id, access_secret = (secret_store.get(_secret(n)) or "" for n in _SECRETS)
-    except secret_store.SecretStoreError:
+        secrets = json.loads(secret_store.get(_secret(raw["key"])) or "{}")
+        token, access_id, access_secret = (str(secrets.get(name) or "") for name in _SECRETS)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            secret_store.SecretStoreError):
         return None
     if not token:
         return None
