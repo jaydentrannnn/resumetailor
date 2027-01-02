@@ -1353,3 +1353,29 @@ fix. What to keep in mind:
   answer is used.
 - Vertex AI with a used-up quota raises `LLMError` again, and an upload to an open path while
   signed out is an ordinary refusal.
+
+### 2027-01-02: the cloud review of the laptop link, LibreOffice and the server scripts
+
+Part 2 of the same review: eight findings, all real, all fixed.
+
+- **A batch left out what the laptop has.** Prepare skips a resume the laptop took when several
+  rows are picked, since nobody meant that row by itself. The laptop's own request went through
+  the same rule and was then marked as started, so it was lost. `ApplyOperation.replace_taken`
+  now says whether the rows were asked for; it is kept with the operation, so a restart carries
+  the request on too.
+- **Docker on Linux.** The image runs as uid 1000 and Docker makes a missing folder as root.
+  `docker-compose.yml` runs `scripts/own_folders.sh` first: it gives root's files to the app's
+  user, touches nobody else's, and names `APP_UID`/`APP_GID` when a folder belongs to another
+  user. The app itself never runs as root, so `docker compose exec` makes no root files.
+- **Sending to LibreOffice** used the five seconds meant for connecting. The service reads one
+  document at a time, so a larger one waited in the socket and failed.
+- **A click in Admin while a script runs** is answered with "try again", not kept: an update or
+  rollback that starts later could undo what the other script just did. The report now has its
+  own short lock, since two processes can write it.
+- **The mail limit** was only checked between requests. A timer now closes the connection
+  (`mail_imap._Limited`), also during the greeting or an answer that never ends.
+- **Each sync** asked for the status twice, which checked every waiting run and hashed the whole
+  profile. The profile is read only when connecting (`status?content=true`), and the count of
+  waiting applications comes from the list the laptop fetches anyway.
+- `link/check` looks at the list once, whatever it is asked about, and the order of closing
+  statuses is `link.models.CLOSING_RANK` for both sides.
