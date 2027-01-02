@@ -12,6 +12,11 @@
   real destination.
 
 Returns the raw body as text; `research/pages.py` turns a page into readable, guarded text.
+
+`request` and `stream` are for the job search, which reads boards the way a browser does
+(no robots.txt). On a home server they have the same address check: a member types the
+links, and a page can redirect anywhere, so neither may reach the server itself or the home
+network. On a desktop they are plain `httpx`.
 """
 
 from __future__ import annotations
@@ -19,13 +24,15 @@ from __future__ import annotations
 import ipaddress
 import json
 import socket
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
 import httpcore
 import httpx
 
-from resume_tailor import __version__
+from resume_tailor import __version__, config
 
 from . import robots
 
@@ -35,6 +42,8 @@ MAX_REDIRECTS = 5
 MAX_BYTES = 5 * 1024 * 1024
 #: RFC 9309 asks crawlers to read at least 500 KiB of a robots.txt; the rest is ignored.
 ROBOTS_MAX_BYTES = 512 * 1024
+#: The most one job-search answer may hold on a home server, whose memory everyone shares.
+SERVER_MAX_BYTES = 32 * 1024 * 1024
 
 PAGE_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "text/markdown")
 JSON_TYPES = ("application/json",)
@@ -116,6 +125,34 @@ def _transport() -> httpx.BaseTransport:
     # httpx has no public hook for the network backend; its connection pool takes one.
     transport._pool._network_backend = _GuardedBackend()  # noqa: SLF001
     return transport
+
+
+@contextmanager
+def stream(method: str, url: str, **kwargs: Any) -> Iterator[httpx.Response]:
+    if not config.is_server():
+        with httpx.stream(method, url, **kwargs) as response:
+            yield response
+        return
+    with (httpx.Client(transport=_transport(), trust_env=False) as client,
+          client.stream(method, url, **kwargs) as response):
+        yield response
+
+
+def request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+    if not config.is_server():
+        return getattr(httpx, method.lower())(url, **kwargs)
+    with stream(method, url, **kwargs) as response:
+        body = bytearray()
+        for chunk in response.iter_bytes():
+            body += chunk
+            if len(body) > SERVER_MAX_BYTES:
+                raise httpx.ReadError(f"More than {SERVER_MAX_BYTES // 1_048_576} MB.",
+                                      request=response.request)
+        # The body is already decoded, so the headers that describe the wire no longer fit.
+        headers = [(name, value) for name, value in response.headers.multi_items()
+                   if name not in ("content-encoding", "content-length", "transfer-encoding")]
+        return httpx.Response(response.status_code, headers=headers, content=bytes(body),
+                              request=response.request, history=response.history)
 
 
 def _media_type(response: httpx.Response) -> str:

@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import gzip
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 import httpcore
 import httpx
 import pytest
 
+from resume_tailor.apply.discovery import fetch_jd, identity
 from resume_tailor.infra import polite_fetch
+from resume_tailor.web.routes import discovery
 
 _DNS = {
     "example.com": ["93.184.216.34"],
@@ -155,3 +161,62 @@ def test_extra_headers_reach_only_the_first_host_and_a_refusal_keeps_its_status(
           pytest.raises(polite_fetch.FetchError) as caught):
         fetcher.get("https://example.com/x")
     assert caught.value.status == 403
+
+
+@pytest.fixture
+def home_page():
+    """A page on this machine, as the server's own port or a router's page would be."""
+    seen = []
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            body = gzip.compress(b"Inside the house. " * 10)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/", seen
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_home_server_reads_no_address_inside_the_house(on_server, home_page, monkeypatch):
+    """A member types the posting link, and a page can redirect anywhere."""
+    url, seen = home_page
+    with pytest.raises(httpx.ConnectError, match="not a public"):
+        polite_fetch.request("GET", url)
+    with pytest.raises(httpx.ConnectError), polite_fetch.stream("GET", url):
+        pass
+    for address in (url, url.replace("127.0.0.1", "localhost"), "http://169.254.169.254/"):
+        read = fetch_jd.fetch_jd(address, allow_browser=False)
+        assert (read.method, read.text) == ("failed", "")
+    with pytest.raises(ValueError, match="Could not read"):
+        discovery._fetch_career_page(url)
+    with pytest.raises(httpx.ConnectError):
+        identity._follow(url, timeout=2)
+    assert seen == []
+
+    # Allowed, the same page arrives whole and decoded.
+    monkeypatch.setattr(polite_fetch, "_public", lambda address: True)
+    page = polite_fetch.request("GET", url)
+    assert page.text.startswith("Inside the house.") and "content-encoding" not in page.headers
+    monkeypatch.setattr(polite_fetch, "SERVER_MAX_BYTES", 100)
+    with pytest.raises(httpx.ReadError, match="More than"):
+        polite_fetch.request("GET", url)
+
+
+def test_a_desktop_still_reads_local_addresses(home_page):
+    url, seen = home_page
+    assert polite_fetch.request("GET", url).status_code == 200
+    with polite_fetch.stream("GET", url) as response:
+        assert response.status_code == 200
+    assert len(seen) == 2

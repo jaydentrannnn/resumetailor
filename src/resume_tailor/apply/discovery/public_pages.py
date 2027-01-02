@@ -19,6 +19,7 @@ from weakref import WeakValueDictionary
 import httpx
 
 from resume_tailor import config
+from resume_tailor.infra import polite_fetch
 
 _HOUR = 60 * 60
 #: Long enough for the turns of one night, which come one after another.
@@ -149,17 +150,16 @@ def _save(key: str, request: httpx.Request, response: httpx.Response, ttl: int) 
 
 
 def _fetch(method: str, url: str, kwargs: dict[str, Any]) -> httpx.Response:
-    send = httpx.get if method == "GET" else httpx.post
     allowed = {"timeout", "follow_redirects", "headers", "params", "json"}
     if (not config.is_server() or kwargs.keys() - allowed
             or (kwargs.get("headers") or {}) not in _HEADERS
             or not kwargs.get("follow_redirects") or str(httpx.URL(url)) != url
             or (kwargs.get("params") and "?" in url)):
-        return send(url, **kwargs)
+        return polite_fetch.request(method, url, **kwargs)
     request = httpx.Request(method, url, headers=kwargs.get("headers"),
                             params=kwargs.get("params"), json=kwargs.get("json"))
     if not (ttl := _lifetime(request)):
-        return send(url, **kwargs)
+        return polite_fetch.request(method, url, **kwargs)
     parts = [method, url, str(request.url), request.headers.multi_items()]
     key = hashlib.sha256(json.dumps(parts).encode() + request.content).hexdigest()
     with _LOCK:
@@ -168,7 +168,7 @@ def _fetch(method: str, url: str, kwargs: dict[str, Any]) -> httpx.Response:
         with suppress(sqlite3.Error, OSError):
             if (hit := _read(key, request)) is not None:
                 return hit
-        response = send(url, trust_env=False, **kwargs)
+        response = polite_fetch.request(method, url, **kwargs)
         with suppress(sqlite3.Error, OSError):
             _save(key, request, response, ttl)
         return response

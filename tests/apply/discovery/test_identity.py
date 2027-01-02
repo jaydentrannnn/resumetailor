@@ -141,7 +141,7 @@ def _redirects(monkeypatch, hops: dict[str, str]) -> list[str]:
             return httpx.Response(302, headers={"location": hops[url]}, request=request)
         return httpx.Response(200, request=request)
 
-    monkeypatch.setattr(identity.httpx, "head", head)
+    monkeypatch.setattr(httpx, "head", head)
     return calls
 
 

@@ -2,6 +2,7 @@
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from types import SimpleNamespace
 
 import httpx
@@ -17,6 +18,7 @@ from resume_tailor.apply.discovery import (
     public_pages,
     sources,
 )
+from resume_tailor.infra import polite_fetch
 from resume_tailor.web.schemas import SourceConfig
 
 README = "https://raw.githubusercontent.com/example/jobs/main/README.md"
@@ -24,6 +26,10 @@ BOARD = "https://boards-api.greenhouse.io/v1/boards/example/jobs"
 POSTING = BOARD + "/55?content=true"
 WORKDAY = "https://example.wd1.myworkdayjobs.com/wday/cxs/example/Jobs/jobs"
 SEARCH = {"limit": 20, "offset": 0, "searchText": "", "appliedFacets": {}}
+
+
+def answer(monkeypatch, send):
+    monkeypatch.setattr(polite_fetch, "request", lambda method, url, **kw: send(url, **kw))
 
 
 @pytest.fixture
@@ -42,8 +48,7 @@ def network(monkeypatch):
                                          "content": "Posted opportunity " * 50,
                                          "jobPostings": [], "data": []}, request=request)
 
-    monkeypatch.setattr(httpx, "get", send)
-    monkeypatch.setattr(httpx, "post", send)
+    answer(monkeypatch, send)
     return calls
 
 
@@ -66,8 +71,8 @@ def test_generated_sources_for_six_people(on_server, network, monkeypatch):
                 assert boards.list_board("workday", "example.wd1/example/Jobs") == []
 
     with monkeypatch.context() as patch:
-        patch.setattr(public_pages, "get", httpx.get)
-        patch.setattr(public_pages, "post", httpx.post)
+        patch.setattr(public_pages, "get", partial(polite_fetch.request, "GET"))
+        patch.setattr(public_pages, "post", partial(polite_fetch.request, "POST"))
         run()
     assert len(network) == 66
     network.clear()
@@ -131,7 +136,7 @@ def test_redirect_chain_and_cookie_checked_before_publishing(on_server, monkeypa
             headers={"Set-Cookie": "session=secret"},
         )
 
-    monkeypatch.setattr(httpx, "get", send)
+    answer(monkeypatch, send)
     for _ in range(4):
         assert get(token).text == "unsafe"
     assert get(token).text == "safe"
@@ -196,7 +201,7 @@ def test_error_cannot_stick(on_server, monkeypatch):
     def send(url, **kw):
         return httpx.Response(next(codes), request=httpx.Request("GET", url))
 
-    monkeypatch.setattr(httpx, "get", send)
+    answer(monkeypatch, send)
     assert get().status_code == get().status_code == 503
     now = 61
     assert get().status_code == 200
@@ -206,7 +211,7 @@ def test_empty_answer_cannot_stick(on_server, monkeypatch):
     now = 0
     monkeypatch.setattr(public_pages, "time", SimpleNamespace(time=lambda: now))
     texts = iter(["", "Public list"])
-    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(
+    answer(monkeypatch, lambda url, **kw: httpx.Response(
         200, text=next(texts), request=httpx.Request("GET", url)))
     assert get().text == ""
     now = 61
@@ -222,7 +227,7 @@ def test_one_huge_page_cannot_push_out_the_others(on_server, monkeypatch):
         return httpx.Response(200, text="x" * (3500 if "huge" in url else 10),
                               request=httpx.Request("GET", url))
 
-    monkeypatch.setattr(httpx, "get", send)
+    answer(monkeypatch, send)
     huge = README.replace("example", "huge")
     for url in [README, huge, README, huge]:
         get(url)
@@ -242,11 +247,7 @@ def test_real_client_redirects(on_server, monkeypatch):
         landed = str(request.url).replace("?", "?for=example&")
         return httpx.Response(302, headers={"location": landed, **cookie})
 
-    def send(url, *, trust_env, **kwargs):
-        with httpx.Client(transport=httpx.MockTransport(board)) as client:
-            return client.get(url, **kwargs)
-
-    monkeypatch.setattr(httpx, "get", send)
+    monkeypatch.setattr(polite_fetch, "_transport", lambda: httpx.MockTransport(board))
     assert get(token % 1).text == get(token % 1).text == "Posting"
     assert len(calls) == 2
     get(token % 2)
@@ -282,7 +283,7 @@ def test_two_people_wait_for_one_download(on_server, monkeypatch):
             waiting.set()
             return get()
 
-    monkeypatch.setattr(httpx, "get", send)
+    answer(monkeypatch, send)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(config.carry_person(get))
         assert entered.wait(5)

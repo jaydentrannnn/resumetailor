@@ -230,6 +230,8 @@ container serve several people, each with an account (`accounts/`).
   `server/public_pages.db`): lists 3 hours, postings 6, the source catalog 12, errors 30
   seconds; 128 MB in all, oldest out first, no page over 16 MB. Only exact addresses on its
   list are shared, every redirect is checked too, and the file names nobody.
+- **Links people type** are opened through `infra/polite_fetch.py`, which on a server connects
+  to public addresses only, redirects included, and reads at most 32 MB.
 - **The owner's AI key** (`accounts/ai_access.py`): only Gemini, only models with a price in
   `PRICES`, only to Google's fixed address. For each request `llm.py` first holds the most
   it can cost and settles it with the real usage afterwards (`accounts/spending.py`). Unknown

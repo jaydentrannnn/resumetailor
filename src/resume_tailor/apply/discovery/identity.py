@@ -15,10 +15,8 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 
-import httpx
-
 from resume_tailor import config
-from resume_tailor.infra import atomic
+from resume_tailor.infra import atomic, polite_fetch
 
 #: Wrapper hosts whose final destination is the real ATS posting URL.
 _WRAPPER_HOSTS = frozenset(
@@ -137,9 +135,11 @@ def _follow(url: str, *, timeout: float) -> str:
     is returned without being requested (``lnkd.in`` is a wrapper)."""
     current = url
     for _ in range(_MAX_HOPS):
-        response = httpx.head(current, follow_redirects=False, timeout=timeout)
+        response = polite_fetch.request(
+            "HEAD", current, follow_redirects=False, timeout=timeout)
         if response.status_code == 405:
-            response = httpx.get(current, follow_redirects=False, timeout=timeout)
+            response = polite_fetch.request(
+                "GET", current, follow_redirects=False, timeout=timeout)
         location = response.headers.get("location")
         if not (300 <= response.status_code < 400 and location):
             return current

@@ -32,7 +32,9 @@ same text (`tests/tooling/test_agent_docs.py` enforces it).
   pressed by a person makes a new run. New sweeps over the rows skip it too.
 - **On a home server a new fetch of a public list or posting goes through
   `public_pages.get`/`post`.** Only an exact address on its list is shared; anything with a
-  key, cookie or unknown parameter goes straight out and is kept for nobody.
+  key, cookie or unknown parameter goes straight out and is kept for nobody. Any other link
+  someone typed goes through `polite_fetch.request`/`stream`, which on a server open public
+  addresses only.
 - A new form failure is reproduced as a captured page in `tests/fixtures/forms/` first.
 
 ## Module map

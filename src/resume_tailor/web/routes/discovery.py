@@ -37,6 +37,7 @@ from resume_tailor.apply.discovery import (
     sources,
 )
 from resume_tailor.apply.funnel import daily_batch
+from resume_tailor.infra import polite_fetch
 from resume_tailor.web.schemas import JobSettings, SourceConfig
 
 router = APIRouter()
@@ -67,7 +68,7 @@ class _BoardLinks(HTMLParser):
 def _fetch_career_page(url: str) -> str:
     """Fetch one bounded HTML page for board links; never scrape its job listings."""
     try:
-        with httpx.stream(
+        with polite_fetch.stream(
             "GET", url, follow_redirects=True, timeout=8.0,
             headers={
                 "User-Agent": "ResumeTailor/1.0 (career board discovery)",
