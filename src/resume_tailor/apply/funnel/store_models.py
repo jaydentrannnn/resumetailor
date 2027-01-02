@@ -217,6 +217,8 @@ class LinkState(BaseModel):
     #: The tailoring run the laptop has: on the server the run it took, on the laptop the
     #: run it got. A newer run on the server is offered again.
     run_id: str = ""
+    #: Which state of that run: one edited on the server since is offered again.
+    run_revision: str = ""
     #: The row's status on the other side, for display ("" = not known yet).
     other_status: ApplicationStatus | Literal[""] = ""
     #: Server: when the laptop last took this application. From then on the server's own

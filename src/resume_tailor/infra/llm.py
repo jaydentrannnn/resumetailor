@@ -378,11 +378,14 @@ class _OpenAICompatClient:
         origin: str = "",
         send_effort: bool = False,
         meter: ai_access.Meter | None = None,
+        headers: dict[str, str] | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.origin = origin
         self.send_effort = send_effort
         self.api_key = api_key
+        #: Sent with every request (a home server's sign-in).
+        self.headers = headers or {}
         #: Set for the key a server's owner pays for: no request goes out without it.
         self.meter = meter
         self.timeout = timeout
@@ -397,7 +400,7 @@ class _OpenAICompatClient:
     # -- transport ---------------------------------------------------------------------
 
     def _post(self, payload: dict[str, Any]) -> httpx.Response:
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", **self.headers}
         # Ollama authenticates through the daemon, and some local servers reject a bearer
         # header outright, so send one only when there is a key.
         if self.api_key:
@@ -458,6 +461,10 @@ class _OpenAICompatClient:
 
             check_status(response, model)
             return
+        if self.origin == "home_server":
+            from .home_server_llm import check_status
+
+            check_status(response)
         if self.meter is not None:  # the answer may name the owner's project
             raise LLMError(
                 f"The server's AI key got HTTP {response.status_code} for {model!r}. Try again "
@@ -670,6 +677,46 @@ def _key(backend: config.Backend, purpose: str) -> tuple[str, ai_access.Meter | 
     return config.api_key_for(purpose), None
 
 
+def anthropic_client(backend: config.Backend, purpose: str) -> Any:
+    import anthropic
+
+    return anthropic.Anthropic(
+        **_anthropic_connection(backend, config.api_key_for(purpose)),
+        http_client=httpx2.Client(transport=model_queue.ScheduledTransport()),
+    )
+
+
+def openai_client(backend: config.Backend, purpose: str) -> _OpenAICompatClient:
+    """The client for a server that speaks `/chat/completions`, with its key and meter."""
+    key, meter = _key(backend, purpose)
+    if backend.credential_ref == "OPENAI_API_KEY" and not key:
+        raise LLMError("OpenAI needs an API key. Add it in AI model settings.")
+    if not backend.base_url:
+        raise LLMError(
+            f"Provider 'openai' for {purpose!r} needs a base URL. Use "
+            f"'openai:model@https://host/v1', 'ollama:model' (defaults to "
+            f"{config.OLLAMA_BASE_URL}), 'lmstudio:model' (defaults to "
+            f"{config.LMSTUDIO_BASE_URL}), or 'gemini:model' (defaults to "
+            f"{config.GEMINI_BASE_URL})."
+        )
+    if config.requires_key(backend.origin, backend.base_url) and not key:
+        env_names = " or ".join(config.api_key_env_for(backend.origin, backend.base_url))
+        raise LLMError(
+            f"No API key found for the {backend.origin!r} provider ({purpose!r} "
+            f"stage). Set {env_names} in .env."
+        )
+    return _OpenAICompatClient(
+        base_url=backend.base_url,
+        origin=backend.origin,
+        api_key=key,
+        meter=meter,
+        timeout=config.LLM_TIMEOUT,
+        structured_mode=config.structured_mode_for(purpose),
+        max_token_cap=config.max_token_cap_for(purpose),
+        send_effort=config.forwards_effort(backend),
+    )
+
+
 def client_for(purpose: str) -> Any:
     """Return a client for one pipeline stage: extract, score, rewrite, expand, or facets.
 
@@ -684,47 +731,20 @@ def client_for(purpose: str) -> Any:
         return fake_llm.FakeClient(purpose)
     backend = _backend_for(purpose)
 
+    if backend.origin == "home_server":
+        from . import home_server_llm
+
+        return llm_telemetry.wrap(
+            home_server_llm.client(backend, purpose), purpose, backend.origin,
+        )
     if backend.provider == "vertex_ai":
         from .vertex_llm import VertexClient
 
         return llm_telemetry.wrap(VertexClient(backend, purpose), purpose, backend.origin)
-
     if backend.provider == "anthropic":
-        import anthropic
-
-        return llm_telemetry.wrap(anthropic.Anthropic(
-            **_anthropic_connection(backend, config.api_key_for(purpose)),
-            http_client=httpx2.Client(transport=model_queue.ScheduledTransport()),
-        ), purpose, backend.origin)
-
+        return llm_telemetry.wrap(anthropic_client(backend, purpose), purpose, backend.origin)
     if backend.provider == "openai":
-        key, meter = _key(backend, purpose)
-        if backend.credential_ref == "OPENAI_API_KEY" and not key:
-            raise LLMError("OpenAI needs an API key. Add it in AI model settings.")
-        if not backend.base_url:
-            raise LLMError(
-                f"Provider 'openai' for {purpose!r} needs a base URL. Use "
-                f"'openai:model@https://host/v1', 'ollama:model' (defaults to "
-                f"{config.OLLAMA_BASE_URL}), 'lmstudio:model' (defaults to "
-                f"{config.LMSTUDIO_BASE_URL}), or 'gemini:model' (defaults to "
-                f"{config.GEMINI_BASE_URL})."
-            )
-        if config.requires_key(backend.origin, backend.base_url) and not key:
-            env_names = " or ".join(config.api_key_env_for(backend.origin, backend.base_url))
-            raise LLMError(
-                f"No API key found for the {backend.origin!r} provider ({purpose!r} "
-                f"stage). Set {env_names} in .env."
-            )
-        return llm_telemetry.wrap(_OpenAICompatClient(
-            base_url=backend.base_url,
-            origin=backend.origin,
-            api_key=key,
-            meter=meter,
-            timeout=config.LLM_TIMEOUT,
-            structured_mode=config.structured_mode_for(purpose),
-            max_token_cap=config.max_token_cap_for(purpose),
-            send_effort=config.forwards_effort(backend),
-        ), purpose, backend.origin)
+        return llm_telemetry.wrap(openai_client(backend, purpose), purpose, backend.origin)
 
     raise LLMError(
         f"Unknown provider {backend.provider!r} for {purpose!r}. "
@@ -757,13 +777,14 @@ class _AsyncOpenAICompatClient:
         self, *, base_url: str, api_key: str, structured_mode: str,
         max_token_cap: int = 0, timeout: float = 60,
         origin: str = "", send_effort: bool = False,
-        meter: ai_access.Meter | None = None,
+        meter: ai_access.Meter | None = None, headers: dict[str, str] | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.origin = origin
         self.send_effort = send_effort
         self.api_key = api_key
         self.meter = meter
+        self.headers = headers or {}
         self.structured_mode = structured_mode
         self.max_token_cap = max_token_cap
         self.timeout = timeout
@@ -780,7 +801,7 @@ class _AsyncOpenAICompatClient:
             self._http = None
 
     async def _post(self, payload: dict[str, Any], deadline: float) -> httpx.Response:
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", **self.headers}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         if self._http is None:
@@ -898,6 +919,13 @@ def async_client_for(purpose: str) -> Any:
     if fake_llm.enabled():  # e2e tests only; see fake_llm.py
         return fake_llm.AsyncFakeClient(purpose)
     backend = _backend_for(purpose)
+    if backend.origin == "home_server":
+        from . import home_server_llm
+
+        return llm_telemetry.wrap(
+            home_server_llm.async_client(backend, purpose), purpose, backend.origin,
+            asynchronous=True,
+        )
     if backend.provider == "vertex_ai":
         from .vertex_llm import AsyncVertexClient
 

@@ -73,7 +73,9 @@ def test_other_addresses_are_refused(url):
 def test_saving_keeps_every_secret_out_of_the_file(connection):
     settings.save(connection)
     text = settings._path().read_text(encoding="utf-8")
-    assert json.loads(text) == {"url": connection.url, "workspace_id": "mine"}
+    assert json.loads(text) == {
+        "url": connection.url, "workspace_id": "mine", "server_workspace_id": "",
+    }
     assert settings.load() == connection
     assert TOKEN not in repr(connection) and "access-secret" not in repr(connection)
 

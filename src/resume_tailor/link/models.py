@@ -35,6 +35,72 @@ MAX_BUNDLE_BYTES = 64 * 1024**2
 MAX_BUNDLE_FILES = 200
 #: Most rows in one request or answer.
 MAX_ROWS = 200
+#: One copy of a profile's content (`copies`), and the files in it. A tunnel in front of the
+#: server takes at most 100 MB.
+MAX_COPY_BYTES = 64 * 1024**2
+MAX_COPY_FILES = 2000
+
+#: The two models a person saves: everyday work and form answers.
+Role = Literal["light", "heavy"]
+
+
+class AiRoute(BaseModel):
+    """Which model the server uses for one role. Never the key or its address."""
+
+    provider: str
+    model: str
+    effort: str = ""
+
+
+class AiRequest(BaseModel):
+    """``POST /api/link/ai/{role}/chat/completions``: one request the server sends on."""
+
+    messages: list[dict[str, str]] = Field(min_length=1, max_length=20)
+    max_tokens: int = Field(ge=1, le=200_000)
+    response_format: dict[str, Any] | None = None
+
+
+class Content(BaseModel):
+    """What one side holds, for the question which copy to keep."""
+
+    #: "" when there is nothing worth keeping.
+    digest: str = ""
+    name: str = ""
+    entries: int = 0
+    template: bool = False
+    changed_at: str = ""
+
+
+class CopyManifest(BaseModel):
+    """``GET /api/link/copy``: every copied file of the server's profile -> SHA-256."""
+
+    files: dict[str, str] = Field(default_factory=dict)
+
+
+class CopyRequest(BaseModel):
+    """``POST /api/link/copy/files``, answered with a zip of these files."""
+
+    names: list[str] = Field(max_length=MAX_COPY_FILES)
+
+
+class CopyTaken(BaseModel):
+    """Answer to ``POST /api/link/copy``."""
+
+    #: The profile the server's own content was saved as, "" when it had none.
+    backup: str = ""
+
+
+class Learned(BaseModel):
+    """``POST /api/link/learned``: what a fill on the laptop found out."""
+
+    #: `copies.answers` rows.
+    answers: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_ROWS)
+    #: Application details that were blank on the server.
+    profile: dict[str, Any] = Field(default_factory=dict)
+
+
+class Received(BaseModel):
+    saved: int = 0
 
 
 class LinkStatus(BaseModel):
@@ -46,6 +112,9 @@ class LinkStatus(BaseModel):
     workspace_label: str = ""
     #: Ready applications the laptop has not taken yet.
     waiting: int = 0
+    content: Content = Field(default_factory=Content)
+    #: The models this account may use; a role is missing when it has no AI.
+    ai: dict[Role, AiRoute] = Field(default_factory=dict)
 
 
 class ReadyApplication(BaseModel):
@@ -54,6 +123,8 @@ class ReadyApplication(BaseModel):
     #: The server's `source_job_id`: the ``{id}`` of every other route.
     server_id: str
     run_id: str
+    #: Changes whenever one of the run's files does.
+    revision: str = ""
     canonical_key: str = ""
     company: str = ""
     role: str = ""
@@ -83,6 +154,7 @@ class TakenRequest(BaseModel):
     """``POST /api/link/applications/{id}/taken``: the laptop has this run on its disk."""
 
     run_id: str = Field(min_length=1, max_length=200)
+    revision: str = Field(default="", max_length=64)
 
 
 class PostingUp(BaseModel):
@@ -165,7 +237,8 @@ class CheckRequest(BaseModel):
 
 #: What `settings.connect` and a sync can fail with, for the settings page to explain.
 Problem = Literal[
-    "", "unreachable", "refused", "not_a_server", "version", "profile", "error",
+    "", "unreachable", "refused", "not_a_server", "version", "profile", "other_profile",
+    "notice", "copy", "error",
 ]
 
 

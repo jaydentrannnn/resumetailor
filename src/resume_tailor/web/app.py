@@ -35,8 +35,10 @@ from resume_tailor.apply.funnel import scheduler as apply_scheduler
 from resume_tailor.content import data, data_transfer
 from resume_tailor.infra import appearance, fake_llm, housekeeping, logs, server_lock
 from resume_tailor.link import client_side, server_side
+from resume_tailor.link.models import MAX_COPY_BYTES
 from resume_tailor.web import (
     coverage_rescore,
+    forward,
     jobs,
     security,
     skill_refresh,
@@ -330,6 +332,8 @@ class _RequestSizeLimitMiddleware:
                 method = scope.get("method")
                 if method == "POST" and path == "/api/data/import":
                     max_bytes = data_transfer.MAX_IMPORT_BYTES + self._MULTIPART_OVERHEAD
+                elif method == "POST" and path == "/api/link/copy":
+                    max_bytes = MAX_COPY_BYTES
                 elif method == "POST" and path == "/api/desktop/save-as":
                     # The route's own cap: Save as… sends the file's bytes back.
                     from resume_tailor.web.routes.desktop import MAX_SAVE_BYTES
@@ -415,6 +419,8 @@ def _not_allowed(_request: Any, exc: Exception) -> JSONResponse:
     return JSONResponse({"error": "not_allowed", "detail": str(exc)}, status_code=403)
 
 
+# A connected laptop's pages get the home server's answers; the checks below come first.
+app.add_middleware(forward.ForwardMiddleware)
 app.add_middleware(_RequestSizeLimitMiddleware)
 app.add_middleware(_NoStoreApiMiddleware)
 # Added last, so it runs first: nothing, not even the size check, answers a foreign
@@ -480,7 +486,8 @@ for _router in (
     _cover_letter_routes, _template_edit_routes, _vertex_routes, _desktop_routes,
     _mail_updates_routes, _pay_routes, _company_research_routes, _evidence_routes,
     _tracker_routes, _mail_account_routes, _mail_messages_routes, _agent_connect_routes,
-    _components_routes, _link_routes, _account_routes, _admin_routes, _admin_server_routes, _admin_work_routes,
+    _components_routes, _link_routes, _account_routes, _admin_routes, _admin_server_routes,
+    _admin_work_routes,
 ):
     app.include_router(_router.router)
 

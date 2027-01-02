@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from resume_tailor import config
 from resume_tailor.document import template_profile
-from resume_tailor.link import models
+from resume_tailor.link import copies, models
 from tests.accounts.two_people import KEY
 from tests.fixtures import _docx_bytes, _full_featured_resume, synthetic_resume
 
@@ -118,6 +118,7 @@ GET = [
     "link/status",
     "link/ready",
     "link/applications/{server_id}/bundle.zip",
+    "link/copy",
     "account",
     "admin/people",
     "admin/people/{person_id}/work",
@@ -207,7 +208,7 @@ POST = [
 def arguments(server, path):
     ids = server.ids.copy()
     ids.update(kind="resume-pdf", action="open", flow_id=server.ann.id, pairing_id=server.ann.id)
-    ids.update(person_id=server.ann.id, archive_id=server.ann.id, provider="gemini", part_id="libreoffice",
+    ids.update(person_id=server.ann.id, archive_id=server.ann.id, provider="gemini", part_id="libreoffice", role="heavy",
                profile=ids["workspace_id"], run=server.ann.run, file="resume.pdf")
     if "attempts/" in path:
         ids["name"] = "tailored.pdf"
@@ -368,6 +369,11 @@ def inputs(server):
         ),
         "POST link/check": dict(server_ids=app_ids),
         "POST link/postings": dict(postings=[dict(laptop_id=ann.app, row=row, jd_text=path)]),
+        "POST link/copy/files": dict(names=[path, "data/master_resume.json"]),
+        "POST link/learned": dict(profile=dict(transcript_path=path, city=name)),
+        "POST link/ai/{role}/chat/completions": dict(
+            messages=[dict(role="user", content=path)], max_tokens=10
+        ),
         "POST admin/people": dict(name="Mallory", role="admin"),
         "PATCH admin/people/{person_id}": dict(status="paused"),
         "DELETE admin/people/{person_id}": dict(confirm="Ann"),
@@ -400,9 +406,16 @@ def inputs(server):
             yield method, route, {"params": query[route]} if route in query else {}
     for route, (filename, raw, fields) in uploads.items():
         yield "POST", route, dict(files={"file": (filename, raw)}, data=fields)
+    yield "POST", "link/copy", {"content": _copy(path)}
     for key, body in bodies.items():
         method, route = key.split()
         yield method, route, {"json": body}
+
+
+def _copy(path, name="data/applicant_profile.json"):
+    """A laptop's copy whose application details name somebody else's file."""
+    details = json.dumps({"first_name": "Bob", "transcript_path": path, "portfolio_path": path})
+    return copies.pack({name: details.encode()})
 
 
 def spellings(server):
@@ -455,6 +468,12 @@ def file_cases(server, route, kwargs):
         if route == "link/results":
             [result] = kwargs["json"]["results"]
             yield path, {"json": {"results": [{**result, "server_id": value, "run_id": value}]}}
+        if route == "link/copy":
+            for name in (value, f"data/files/{value}", f"templates/{value}"):
+                yield path, {"content": _copy(value, name)}
+        if route == "link/copy/files":
+            names = [value, f"data/files/{value}", f"templates/{value}"]
+            yield path, {"json": {"names": names}}
         if "files" in kwargs:
             filename, content = kwargs["files"]["file"]
             data = dict(kwargs["data"])

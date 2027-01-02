@@ -16,7 +16,6 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-
 from pydantic import BaseModel
 
 from resume_tailor.infra import autostart, desktop_shell, local_files
@@ -93,14 +92,17 @@ def _job_file(job_id: str, kind: FileKind) -> Path:
 def file_action(job_id: str, kind: FileKind, action: FileAction) -> Response:
     """Open a run's file in its program (a .docx in Word) or show it in its folder."""
     _desktop_only()
-    path = _job_file(job_id, kind)
+    show(_job_file(job_id, kind), action)
+    return Response(status_code=204)
+
+
+def show(path: Path, action: FileAction) -> None:
     if action == "reveal":
         local_files.reveal(path)
     elif path.suffix == ".docx":
         local_files.open_in_word_processor(path)
     else:
         local_files.open_default(path)
-    return Response(status_code=204)
 
 
 @router.post("/api/desktop/title", status_code=204)

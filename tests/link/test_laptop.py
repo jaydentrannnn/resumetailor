@@ -23,7 +23,7 @@ from resume_tailor.apply.funnel import daily_rows, mail_sync, operations, packet
 from resume_tailor.apply.funnel.store_models import Application, LinkState
 from resume_tailor.infra import server_lock
 from resume_tailor.link import client_side as laptop
-from resume_tailor.link import models, settings
+from resume_tailor.link import copies, models, settings
 from resume_tailor.link.remote import Problem
 from resume_tailor.pipeline import runs
 from resume_tailor.web.app import app
@@ -96,6 +96,10 @@ class Home:
         self.refused_posting = ""
         self.left_out = set()
         self.ready = ["remote"]
+        #: What the server's profile holds, and what this laptop sent of its own.
+        self.content = {}
+        self.learned = []
+        self.status_extra = {}
 
     def answer(self, server_id):
         status = self.status if server_id == "remote" else self.rows.get(server_id)
@@ -108,6 +112,9 @@ class Home:
 
     def __call__(self, request):
         path = request.url.path.removeprefix("/api/link/")
+        if path == "copy" and request.method == "POST":
+            self.content = copies.unpack(request.content)
+            return httpx.Response(200, json={"backup": "Mine (before connecting)"})
         body = json.loads(request.content) if request.content else {}
         self.requests.append((path, body))
         if not all(request.headers.get(k) == v for k, v in self.connection.headers().items()):
@@ -120,9 +127,19 @@ class Home:
             return httpx.Response(
                 200,
                 json=models.LinkStatus(
-                    workspace_label="Home", waiting=int(bool(self.bundle))
+                    workspace_label="Home", waiting=int(bool(self.bundle)),
+                    content=copies.about(self.content), **self.status_extra,
                 ).model_dump(),
             )
+        if path == "copy":
+            return httpx.Response(200, json={"files": copies.hashes(self.content)})
+        if path == "copy/files":
+            return httpx.Response(
+                200, content=copies.pack({name: self.content[name] for name in body["names"]})
+            )
+        if path == "learned":
+            self.learned.append(body)
+            return httpx.Response(200, json={"saved": 1})
         if path == "postings":
             postings = models.PostingsRequest.model_validate(body).postings
             return httpx.Response(
@@ -172,7 +189,7 @@ class Home:
         if path == "applications/remote/bundle.zip":
             return httpx.Response(200, content=self.bundle)
         if path == "applications/remote/taken":
-            assert body == {"run_id": "run-1"}
+            assert body == {"run_id": "run-1", "revision": ""}
             self.bundle = None
             return httpx.Response(204)
         if path.endswith("/bundle.zip"):
@@ -294,7 +311,7 @@ def test_offline_replay_undo_and_order(linked):
     linked.requests.clear()
     assert not laptop.sync_once().problem
     assert list(linked.applied.values()) == ["ready", "submitted", "ready"]
-    assert [p for p, _ in linked.requests] == ["status", "results", "check", "ready"]
+    assert [p for p, _ in linked.requests] == ["status", "results", "check", "ready", "copy"]
 
 
 def test_capture_stub_waits_then_upload_and_close(linked):
@@ -434,9 +451,6 @@ def test_linked_prepare_and_manual_checks(linked, monkeypatch):
     )
     assert not operations.active()
     client = TestClient(app)
-    for url in ["/api/applications/daily-run", "/api/mail/account/check"]:
-        reply = client.post(url)
-        assert reply.status_code == 409 and "home server" in reply.json()["detail"]
     assert client.get("/api/tracker").json()["mail"]["home_server"] == linked.connection.url
     calls = []
     monkeypatch.setattr(mail_sync, "due", lambda *_: True)

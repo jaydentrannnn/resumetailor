@@ -113,10 +113,15 @@ def test_status_names_the_profile_and_what_is_waiting(client):
 def test_an_application_is_offered_until_taken_and_again_with_a_newer_run(client):
     _run("run1")
     _row()
-    assert _ready(client) == ["a"]
-    assert client.post("/api/link/applications/a/taken", json={"run_id": "run1"}).status_code == 200
+    offered = client.get("/api/link/ready").json()["applications"][0]
+    taken = {"run_id": offered["run_id"], "revision": offered["revision"]}
+    assert client.post("/api/link/applications/a/taken", json=taken).status_code == 200
     assert _ready(client) == []
     assert store.get("a").status == "ready" and store.get("a").link.taken_at
+
+    # Edited after the laptop took it.
+    (config.OUTPUT_DIR / "jobs" / "run1" / "tailored.pdf").write_bytes(b"%PDF with other words")
+    assert _ready(client) == ["a"]
 
     _run("run2")
     store.patch("a", job_id="run2")

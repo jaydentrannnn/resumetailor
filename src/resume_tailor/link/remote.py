@@ -16,16 +16,37 @@ _MESSAGES = {
     "not_a_server": "That address didn’t answer as a ResumeTailor home server.",
     "version": "Update ResumeTailor on the older device before connecting.",
     "profile": "Switch to the profile connected to your home server.",
+    "other_profile": "Another profile is open on your home server. Open the one this "
+    "computer is connected to there.",
+    "notice": "Read and accept your home server’s notice first.",
+    "copy": "Your home server didn’t take this computer’s copy.",
     "error": "We couldn’t sync with your home server.",
 }
 
 
 class Problem(RuntimeError):
-    def __init__(self, kind: models.Problem = "error"):
+    def __init__(self, kind: models.Problem = "error", message: str = ""):
         self.kind = kind
         #: Otherwise it is about one application, and the others still sync.
         self.ends_pass = kind != "error"
-        super().__init__(_MESSAGES[kind])
+        super().__init__(message or _MESSAGES[kind])
+
+
+def refusal(response: httpx.Response) -> Problem | None:
+    """Why the server's gate (`web/security.py`) let a request not in; None for an answer of
+    the app behind it. The body must be read."""
+    try:
+        said = response.json()
+        error, detail = said.get("error"), said.get("detail")
+    except (ValueError, AttributeError):
+        error = detail = None
+    if error in ("notice", "other_profile"):
+        return Problem(error)
+    if error == "paused" and isinstance(detail, str):
+        return Problem("refused", detail[:300])
+    if response.status_code == 401 or error in ("no_account", "access", "host", "origin"):
+        return Problem("refused")
+    return None
 
 
 def application_path(server_id: str) -> str:
@@ -56,6 +77,10 @@ class Remote:
                 path,
                 json=body.model_dump(mode="json") if body else None,
             ) as response:
+                if response.status_code in {401, 403, 409}:
+                    response.read()
+                    if problem := refusal(response):
+                        raise problem
                 if (
                     response.is_redirect
                     or response.status_code in {401, 403}
@@ -91,6 +116,35 @@ class Remote:
         if not value.model_fields_set:
             raise Problem("not_a_server" if path == "status" else "error")
         return value
+
+    def accept_notice(self) -> None:
+        """Only after the student read it in this app (`HomeServerSection`)."""
+        try:
+            answer = self.client.post("../account/accept-notice")
+        except httpx.HTTPError:
+            raise Problem("unreachable") from None
+        if not answer.is_success:
+            raise Problem("refused")
+
+    def send_copy(self, packed: bytes) -> models.CopyTaken:
+        try:
+            answer = self.client.post("copy", content=packed, timeout=60,
+                                      headers={"content-type": "application/zip"})
+        except httpx.HTTPError:
+            raise Problem("unreachable") from None
+        if answer.status_code in (403, 409, 413, 422):
+            raise Problem("copy", self.detail(answer))
+        if not answer.is_success:
+            raise Problem()
+        return models.CopyTaken.model_validate_json(answer.content)
+
+    def detail(self, answer: httpx.Response) -> str:
+        """The server's own sentence, when it sent one for people to read."""
+        try:
+            detail = answer.json()["detail"]
+        except (ValueError, KeyError, TypeError):
+            return ""
+        return self.safe_text(detail)[:300] if isinstance(detail, str) else ""
 
     def status(self) -> models.LinkStatus:
         status = self.request("status", models.LinkStatus)

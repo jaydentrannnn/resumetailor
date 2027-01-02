@@ -23,12 +23,14 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from resume_tailor import config, workspace
+from resume_tailor.accounts import ai_access
 from resume_tailor.apply.funnel import daily_rows, operations, preparation, store, store_models
 from resume_tailor.infra import run_lock
 from resume_tailor.pipeline import jd_input, runs
+from resume_tailor.web import job_routing
 from resume_tailor.web.schemas import ApplyOperationRequest, JobSettings
 
-from . import models
+from . import copies, models
 
 log = logging.getLogger(__name__)
 
@@ -55,18 +57,58 @@ def status(app_version: str) -> models.LinkStatus:
         workspace_id=workspace_id,
         workspace_label=workspace.resolve(workspace_id).label,
         waiting=len(ready().applications),
+        content=copies.about(copies.read_all()),
+        ai=_ai(),
     )
 
 
+def _ai() -> dict[models.Role, models.AiRoute]:
+    """The model each of the laptop's requests would get, where this account has one."""
+    found: dict[models.Role, models.AiRoute] = {}
+    for role, purpose in (("light", "extract"), ("heavy", "answer")):
+        try:
+            with job_routing.pinned_role(role):
+                backend = config.backend_for(purpose)
+                if ai_access.refusal(backend):
+                    continue
+                if backend.credential_ref != ai_access.GRANTED and not config.api_key_for(purpose):
+                    continue
+        except (ValueError, RuntimeError):
+            continue
+        found[role] = models.AiRoute(
+            provider=backend.origin or backend.provider, model=backend.model,
+            effort=backend.effort,
+        )
+    return found
+
+
 def _waiting() -> Iterator[store_models.Application]:
-    """Ready rows whose run the laptop lacks, newest first. The cheap half of `ready`:
-    whether the run's files are complete is checked only for rows about to be offered."""
+    """Ready rows whose run the laptop lacks or has as it was before an edit, newest first.
+    The cheap half of `ready`: whether the run's files are complete is checked only for rows
+    about to be offered."""
     rows = [
         app for app in store.rows_view().values()
         if app.status == "ready" and app.job_id and not app.archived_at
-        and (app.link is None or app.link.run_id != app.job_id)
+        and (
+            app.link is None or app.link.run_id != app.job_id
+            or app.link.run_revision != _revision(app.job_id)
+        )
     ]
     yield from sorted(rows, key=store.status_at, reverse=True)
+
+
+def _revision(run_id: str) -> str:
+    """Names the run's files as they are now, without reading them."""
+    try:
+        folder = runs.run_dir(run_id)
+        found = [
+            (path.relative_to(folder).as_posix(), path.stat()) for path in folder.rglob("*")
+            if path.name not in models.BUNDLE_SKIP and path.suffix != ".tmp"
+        ]
+    except (OSError, runs.UnknownRun):
+        return ""
+    state = sorted((name, stat.st_size, stat.st_mtime_ns) for name, stat in found)
+    return hashlib.sha256(repr(state).encode()).hexdigest()[:32]
 
 
 def _sendable(app: store_models.Application) -> bool:
@@ -83,6 +125,7 @@ def ready() -> models.ReadyResponse:
             break
         answer.applications.append(models.ReadyApplication(
             server_id=app.source_job_id, run_id=app.job_id or "",
+            revision=_revision(app.job_id or ""),
             canonical_key=app.canonical_key, company=app.company, role=app.role,
         ))
     return answer
@@ -152,8 +195,8 @@ def write_bundle(app: store_models.Application) -> Path:
     return target
 
 
-def take(server_id: str, run_id: str) -> models.ServerRow:
-    """The laptop has ``run_id`` on its disk.
+def take(server_id: str, run_id: str, revision: str = "") -> models.ServerRow:
+    """The laptop has ``run_id`` on its disk, as it was at ``revision``.
 
     Raises:
         store.StaleApplication: When the server has no such row.
@@ -161,7 +204,7 @@ def take(server_id: str, run_id: str) -> models.ServerRow:
 
     def taken(app: store_models.Application) -> None:
         link = app.link or store_models.LinkState()
-        link.run_id = run_id
+        link.run_id, link.run_revision = run_id, revision
         link.taken_at = store_models._now_iso()
         app.link = link
 

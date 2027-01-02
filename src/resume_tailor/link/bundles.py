@@ -20,6 +20,7 @@ from resume_tailor.apply.funnel.store_models import (
     Application,
     LinkState,
 )
+from resume_tailor.infra import atomic, run_lock
 from resume_tailor.pipeline import runs
 
 from . import models
@@ -128,7 +129,8 @@ def protected(row: Application) -> bool:
     )
 
 
-def _publish(staged: Path, destination: Path) -> None:
+def _publish(staged: Path, destination: Path, *, edited: bool) -> None:
+    """Move the run into place. ``edited``: it is the run this row has, changed since."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.exists():
         staged.rename(destination)
@@ -141,8 +143,12 @@ def _publish(staged: Path, destination: Path) -> None:
         other = destination / path.relative_to(staged)
         if other.is_symlink() or other.is_junction():
             raise Problem()
-        if path.is_file() and other.read_bytes() != path.read_bytes():
+        if not path.is_file() or (other.is_file() and other.read_bytes() == path.read_bytes()):
+            continue
+        if not edited:
             raise Problem()
+        other.parent.mkdir(parents=True, exist_ok=True)
+        atomic.replace_with_retry(path, other)
 
 
 def _install(ready: models.ReadyApplication, folder: Path, destination: Path, data: bytes) -> bool:
@@ -160,8 +166,11 @@ def _install(ready: models.ReadyApplication, folder: Path, destination: Path, da
             row = store.get(row.source_job_id) or incoming
             if protected(row):
                 return False
-            _publish(folder / models.BUNDLE_RUN, destination)
-            packet.write_packet(ready.run_id)
+            with run_lock.of(destination):  # a fill may be reading it
+                _publish(
+                    folder / models.BUNDLE_RUN, destination, edited=row.job_id == ready.run_id
+                )
+                packet.write_packet(ready.run_id)
             daily_rows.save_jd(row, jd, incoming.posting_guard)
             row.capture_stub = False
             row.job_id = ready.run_id
@@ -173,7 +182,7 @@ def _install(ready: models.ReadyApplication, folder: Path, destination: Path, da
             daily_rows.adopt_run_coverage(row, daily_rows.run_coverage(ready.run_id))
             row.link = row.link or LinkState()
             row.link.server_id = ready.server_id
-            row.link.run_id = ready.run_id
+            row.link.run_id, row.link.run_revision = ready.run_id, ready.revision
             row.link.other_status = "ready"
             row.link.requested_at = row.link.problem = ""
             store.set_status(row, "ready", "Received from your home server")
@@ -183,14 +192,17 @@ def _install(ready: models.ReadyApplication, folder: Path, destination: Path, da
 
 def take(remote: Remote, ready: models.ReadyApplication) -> bool:
     path = application_path(ready.server_id)
-    taken = models.TakenRequest(run_id=ready.run_id)
+    taken = models.TakenRequest(run_id=ready.run_id, revision=ready.revision)
     destination = runs.run_dir(ready.run_id)
     row = match(ready, ready.canonical_key)
     if row and not (row.link and row.link.server_id):
         # Even when the run is not wanted: the server must hear it was finished here.
         link_row(row, ready.server_id, "ready")
         store.upsert(row)
-    if row and row.job_id == ready.run_id and (destination / "run.json").is_file():
+    if (
+        row and row.job_id == ready.run_id and (destination / "run.json").is_file()
+        and row.link.run_revision == ready.revision
+    ):
         if row.link.run_id != ready.run_id:
             row.link.run_id = ready.run_id
             store.upsert(row)

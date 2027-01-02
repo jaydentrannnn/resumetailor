@@ -30,6 +30,8 @@ class Account(BaseModel):
     """GET /api/account. On a desktop `server` is false and the rest stays empty."""
 
     server: bool
+    #: The account of a connected laptop on its home server (`web/forward_rules.py`).
+    linked: bool = False
     name: str = ""
     role: Role = "member"
     #: An admin who came in by the private (Tailscale) address: the admin page exists here.

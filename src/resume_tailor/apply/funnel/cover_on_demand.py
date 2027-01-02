@@ -25,6 +25,7 @@ from resume_tailor.apply.funnel import packet as packet_mod
 from resume_tailor.apply.funnel.packet_models import Packet
 from resume_tailor.infra import run_lock
 from resume_tailor.infra.per_person import PerPerson, PersonLock
+from resume_tailor.link import letters
 
 _log = logging.getLogger(__name__)
 
@@ -78,9 +79,8 @@ def ensure(pkt: Packet) -> bool:
     """
     if has_cover(pkt):
         return True
-    from resume_tailor.web import job_followups
-
     from resume_tailor.apply.funnel import fill_files  # noqa: PLC0415
+    from resume_tailor.web import job_followups
 
     job_dir = config.OUTPUT_DIR / "jobs" / pkt.job_id
     # The letter, the packet built from it and its pinned copy are one revision: a
@@ -88,7 +88,9 @@ def ensure(pkt: Packet) -> bool:
     with run_lock.of(job_dir):
         try:
             with _LOCK:
-                if not any((job_dir / name).is_file() for name in _COVER_FILES):
+                if not any((job_dir / name).is_file() for name in _COVER_FILES) and (
+                    not letters.write(pkt.job_id)
+                ):
                     job_followups.regenerate_cover_letter(pkt.job_id)
                 fresh = packet_mod.write_packet(pkt.job_id)
         except Exception:  # noqa: BLE001 - the fill continues; the upload names what is missing

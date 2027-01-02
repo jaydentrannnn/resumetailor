@@ -52,6 +52,7 @@ from starlette.concurrency import run_in_threadpool
 
 from resume_tailor import accounts, config
 from resume_tailor.accounts import store as account_store
+from resume_tailor.link.settings import PROFILE_HEADER
 from resume_tailor.web import access, extension
 
 COOKIE_NAME = "rt_session"
@@ -486,6 +487,10 @@ class RequestGateMiddleware:
             raise _Refused(403, "notice", "Open the app in a browser and read the notice first.")
         await run_in_threadpool(accounts.prepare, person.id)
         with accounts.acting_as(person.id):
+            wanted = _headers(scope).get(PROFILE_HEADER.lower(), "")
+            if visit.laptop and wanted and wanted != config.active_workspace_id():
+                raise _Refused(409, "other_profile", "Another profile is open on your home "
+                               "server. Open the one this computer is connected to there.")
             await self.app({**scope, VISIT_KEY: visit}, receive, send)
 
     async def _extension_lane(

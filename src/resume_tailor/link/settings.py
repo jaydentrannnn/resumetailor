@@ -25,6 +25,9 @@ from resume_tailor.infra import atomic, secret_store
 FILENAME = "server_link.json"
 CODE_PREFIX = "rtlink1."
 TOKEN_HEADER = "X-RT-Token"
+#: Which of the person's profiles the laptop is connected to. The server refuses a request
+#: for one that is not open there, so nothing lands in the wrong profile.
+PROFILE_HEADER = "X-RT-Profile"
 _SECRETS = ("token", "access_id", "access_secret")
 #: Tailscale's own address range: traffic in it is already encrypted.
 _TAILNET = ipaddress.ip_network("100.64.0.0/10")
@@ -44,6 +47,8 @@ class Connection:
     access_id: str = field(default="", repr=False)
     access_secret: str = field(default="", repr=False)
     workspace_id: str = ""
+    #: The profile on the server this one is connected to.
+    server_workspace_id: str = ""
 
     def headers(self) -> dict[str, str]:
         """What every request to the server carries."""
@@ -51,6 +56,8 @@ class Connection:
         if self.access_id:
             sent["CF-Access-Client-Id"] = self.access_id
             sent["CF-Access-Client-Secret"] = self.access_secret
+        if self.server_workspace_id:
+            sent[PROFILE_HEADER] = self.server_workspace_id
         return sent
 
 
@@ -130,6 +137,7 @@ def save(connection: Connection) -> None:
             secret_store.delete(_secret(name))
     atomic.write_text(_path(), json.dumps({
         "url": connection.url, "workspace_id": connection.workspace_id,
+        "server_workspace_id": connection.server_workspace_id,
     }, indent=2) + "\n")
 
 
@@ -140,18 +148,43 @@ def forget() -> None:
         secret_store.delete(_secret(name))
 
 
+#: The last connection read, by its file's path and time: every page request asks, and the
+#: system's password store is slow. Every change writes the file again (`save`).
+_read_last: tuple[tuple[Path, int], Connection] | None = None
+
+
 def load() -> Connection | None:
     """The saved connection, whichever profile is active; None when there is none."""
+    global _read_last
+    path = _path()
     try:
-        raw = json.loads(_path().read_text(encoding="utf-8"))
+        version = (path, path.stat().st_mtime_ns)
+    except OSError:
+        return None
+    last = _read_last
+    if last is not None and last[0] == version:
+        return last[1]
+    connection = _load(path)
+    _read_last = (version, connection) if connection else None
+    return connection
+
+
+def _load(path: Path) -> Connection | None:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
         url, workspace_id = str(raw["url"]), str(raw.get("workspace_id") or "")
+        server_workspace_id = str(raw.get("server_workspace_id") or "")
     except (OSError, ValueError, KeyError, TypeError):
         return None
     try:
         token, access_id, access_secret = (secret_store.get(_secret(n)) or "" for n in _SECRETS)
     except secret_store.SecretStoreError:
         return None
-    return Connection(url, token, access_id, access_secret, workspace_id) if token else None
+    if not token:
+        return None
+    return Connection(
+        url, token, access_id, access_secret, workspace_id, server_workspace_id
+    )
 
 
 def active() -> Connection | None:

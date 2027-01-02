@@ -90,6 +90,9 @@ from resume_tailor.web import extension as web_extension  # noqa: E402
 from resume_tailor.web import skill_refresh  # noqa: E402
 from tests.fixtures import _docx_bytes, _full_featured_resume  # noqa: E402
 
+#: The real one, for a test that needs whole profiles on a throwaway folder.
+REAL_BOOTSTRAP = workspace.bootstrap
+
 
 @pytest.fixture(autouse=True)
 def _no_workspace_bootstrap(monkeypatch):

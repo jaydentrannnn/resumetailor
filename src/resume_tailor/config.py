@@ -572,7 +572,10 @@ LLM_STRUCTURED_MODE = _STRUCTURED_MODE_ENV or "prompt"
 #: ignores it, returning HTTP 200 with markdown prose, so sending it there is a round trip
 #: that always fails against finite quota. Gemini's shim genuinely enforces `json_schema`,
 #: so it gets the stronger default; every other origin keeps "prompt" via dict.get.
-PROVIDER_STRUCTURED_MODE: dict[str, str] = {"gemini": "schema", "vertex_ai": "schema"}
+PROVIDER_STRUCTURED_MODE: dict[str, str] = {
+    "gemini": "schema", "vertex_ai": "schema",
+    "home_server": "schema",  # the server asks for less where its own provider needs that
+}
 
 #: Per-stage reasoning depth. Extraction is structured matching against a supplied
 #: vocabulary and scoring is 39 independent judgements — neither is reasoning-hard, and
@@ -1127,9 +1130,12 @@ def backend_for(purpose: str) -> Backend:
 
 
 def _allowed_backend(chosen: Backend, purpose: str) -> Backend:
-    """On a server, what this person's permissions make of their choice."""
+    """On a server, what this person's permissions make of their choice. On a laptop linked
+    to one, the server's AI."""
     if not is_server():
-        return chosen
+        from resume_tailor.link import server_ai
+
+        return server_ai.route(purpose) or chosen
     from resume_tailor.accounts import ai_access
 
     return ai_access.route(chosen, purpose)
@@ -1395,8 +1401,9 @@ def _default_pdf_backend() -> str:
     """Pick a converter for this machine: Word where it is installed, else LibreOffice.
 
     LibreOffice also wins on a computer whose Word cannot make a PDF (an expired trial):
-    the user added it there for that (`PDF_ENGINE_CHOICE`). Overridable with RESUME_TAILOR_PDF_BACKEND, which is how a Windows developer can test
-    the container's engine without a container.
+    the user added it there for that (`PDF_ENGINE_CHOICE`). Overridable with
+    RESUME_TAILOR_PDF_BACKEND, which is how a Windows developer can test the container's
+    engine without a container.
     """
     requested = os.environ.get("RESUME_TAILOR_PDF_BACKEND", "auto").strip().lower()
     if requested in PDF_BACKENDS:
@@ -1827,7 +1834,7 @@ def refresh_pdf_engine() -> bool:
     before = PDF_BACKEND
     SOFFICE_BINARY = _default_soffice_binary()
     PDF_BACKEND = _default_pdf_backend()
-    if PDF_BACKEND == before:
+    if before == PDF_BACKEND:
         return False
     reload_calibration()
     return True
