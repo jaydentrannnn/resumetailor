@@ -52,6 +52,7 @@ GET = [
     "template",
     "template/preview.pdf",
     "template/state",
+    "template/calibrate",
     "template/library",
     "template/library/{entry_id}/thumb.png",
     "template/defaults",

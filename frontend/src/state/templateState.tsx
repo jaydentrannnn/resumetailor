@@ -307,6 +307,10 @@ export function TemplateProvider({ children }: { children: ReactNode }) {
         convertBullets,
       });
       setBuildLog(buildLogWithTitles(result));
+      if (result.calibrationError) {
+        setError(result.calibrationError);
+        toast.error("Template installed, but page fit wasn't tuned", result.calibrationError);
+      }
       setLastBuildOk(true);
       if (result.info) {
         setInfo(result.info);
@@ -334,6 +338,7 @@ export function TemplateProvider({ children }: { children: ReactNode }) {
     installLabel,
     library,
     convertBullets,
+    toast,
     refresh,
     refreshLibrary,
   ]);

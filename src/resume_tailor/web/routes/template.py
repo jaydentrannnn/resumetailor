@@ -11,17 +11,18 @@ from pydantic import ValidationError
 from resume_tailor.document import default_templates, render
 from resume_tailor.document.template_profile import TemplateProfile
 from resume_tailor.web import (
+    template_calibration,
     template_defaults,
     template_info,
     template_install,
     template_library,
     template_preview,
-    template_uploads,
     template_state,
+    template_uploads,
 )
 from resume_tailor.web.jobs import get_queue
 from resume_tailor.web.schemas import (
-    CalibrateResponse,
+    CalibrationJob,
     DefaultTemplatesResponse,
     TemplateAnalyzeResponse,
     TemplateBuildResponse,
@@ -96,7 +97,9 @@ def analyze_template(
     raw = file.file.read()
     filename = file.filename or "upload.docx"
     try:
-        return template_uploads.analyze_upload(raw, filename, convert_bullets=_truthy(convert_bullets))
+        return template_uploads.analyze_upload(
+            raw, filename, convert_bullets=_truthy(convert_bullets)
+        )
     except TemplateValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -191,8 +194,8 @@ def upload_template(
     measures against a template that is mid-rebuild.
 
     A plain `def`: `template_install.install_baseline` shells out to a subprocess build,
-    smoke-renders, verifies, and optionally runs `calibrate.run` (Word/LibreOffice) —
-    minutes of blocking work that must run in FastAPI's threadpool, not the event
+    smoke-renders and verifies the upload —
+    blocking work that must run in FastAPI's threadpool, not the event
     loop, or the SSE keepalive on every other open connection stalls with it.
     """
     if get_queue().busy():
@@ -231,8 +234,14 @@ def upload_template(
         ) from exc
 
 
-@router.post("/api/template/calibrate", response_model=CalibrateResponse)
-def calibrate_template() -> CalibrateResponse:
+@router.get("/api/template/calibrate")
+def calibration_status() -> CalibrationJob:
+    """Current person's page-fit measurement: idle, running, done, or error."""
+    return template_calibration.status()
+
+
+@router.post("/api/template/calibrate")
+def calibrate_template() -> dict:
     """Measure page-fit constants for the active template (the "Tune page fit" button)."""
     if get_queue().busy():
         raise HTTPException(
@@ -240,7 +249,13 @@ def calibrate_template() -> CalibrateResponse:
             detail="A tailoring job is in progress; tune page fit after it finishes.",
         )
     try:
-        return template_install.calibrate_now()
+        job = template_install.calibrate_now()
+        body = job.model_dump()
+        if job.result:
+            body.update(job.result.model_dump())
+        elif job.error:
+            body.update(ok=False, log=job.error)
+        return body
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -351,6 +366,8 @@ def get_default_templates() -> DefaultTemplatesResponse:
 @router.post("/api/template/defaults/{name}/install", response_model=TemplateBuildResponse)
 def install_default_template(name: str, calibrate: str | None = None) -> TemplateBuildResponse:
     """Make a built-in starter template the active template (`calibrate=true` tunes fit)."""
+    if template_calibration.status().state == "running":
+        raise HTTPException(409, "Wait for page fit tuning to finish first.")
     if get_queue().busy():
         raise HTTPException(
             status_code=409,

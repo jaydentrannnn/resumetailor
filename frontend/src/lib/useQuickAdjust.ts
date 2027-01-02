@@ -11,6 +11,7 @@ import {
 } from "../api";
 import { describe } from "./errors";
 import { changesFit, hasAdjustments, toAdjustments } from "./templateAdjust";
+import { useToast } from "./toast";
 
 export type ApplyOutcome =
   | { kind: "installed" }
@@ -25,6 +26,7 @@ export type ApplyOutcome =
  * Page fit is re-measured when the change moves lines (`changesFit`).
  */
 export function useQuickAdjust(label: string, afterInstall: () => Promise<void>) {
+  const toast = useToast();
   const [current, setCurrent] = useState<CurrentLayout | null>(null);
   const [draft, setDraft] = useState<CurrentLayout | null>(null);
   const [tableLayout, setTableLayout] = useState(false);
@@ -65,11 +67,13 @@ export function useQuickAdjust(label: string, afterInstall: () => Promise<void>)
       const analysis = await adjustTemplate(adj);
       const file = await fetchEditedLayout(analysis.source_sha256);
       if (!analysis.ready || !analysis.suggested_profile) return { kind: "review", file, analysis };
-      await uploadTemplate(file, analysis.suggested_profile, {
+      const result = await uploadTemplate(file, analysis.suggested_profile, {
         calibrate: changesFit(adj),
         label,
         replace: true,
       });
+      if (result.calibrationError)
+        toast.error("Template installed, but page fit wasn't tuned", result.calibrationError);
       await afterInstall();
       return { kind: "installed" };
     } catch (reason) {

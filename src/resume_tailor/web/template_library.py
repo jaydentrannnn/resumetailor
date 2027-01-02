@@ -8,8 +8,8 @@ import shutil
 import docx
 
 from resume_tailor import config
-from resume_tailor.document import calibration_cache
 from resume_tailor.document import (
+    calibration_cache,
     template_profile,
 )
 from resume_tailor.web.schemas import (
@@ -18,8 +18,8 @@ from resume_tailor.web.schemas import (
 )
 
 from . import (
+    template_calibration,
     template_info,
-    template_install,
     template_library_store,
     template_ops,
     template_preview,
@@ -97,7 +97,7 @@ def activate_library_entry(
     not already present. Does not re-run `build_template` — tagged files travel with
     the snapshot.
     """
-    with template_ops.LOCK:
+    with template_calibration.changing(tune=do_calibrate) as change:
         meta = template_library_store._load_entry_meta(entry_id)
         if meta is None:
             raise template_ops.TemplateValidationError(f"Unknown template library id: {entry_id}")
@@ -160,9 +160,8 @@ def activate_library_entry(
         template_preview.invalidate_preview()
         log = f"Activated library template “{meta.get('label', entry_id)}” ({entry_id})."
 
-    if do_calibrate:
-        log = template_install._maybe_calibrate(log, do_calibrate=True)
-    return TemplateBuildResponse(ok=True, log=log, info=template_info.info())
+        response = TemplateBuildResponse(ok=True, log=log, info=template_info.info())
+        return change.installed(response, do_calibrate)
 
 def revert_library_entry_to_fixed(entry_id: str) -> TemplateBuildResponse:
     """Restore the fixed-mode layout an entry had before it was switched to movable

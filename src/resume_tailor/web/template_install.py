@@ -14,7 +14,6 @@ import docx
 from resume_tailor import config
 from resume_tailor.content import data
 from resume_tailor.document import (
-    calibrate,
     render,
     template_analyze,
     template_build,
@@ -23,12 +22,13 @@ from resume_tailor.document import (
 )
 from resume_tailor.document.template_profile import TemplateProfile, load_profile, save_profile
 from resume_tailor.web.schemas import (
-    CalibrateResponse,
+    CalibrationJob,
     TemplateBuildResponse,
 )
 
 from . import (
     section_title_sync,
+    template_calibration,
     template_info,
     template_library,
     template_library_store,
@@ -110,54 +110,13 @@ def _verify_staged_build(tagged: Path, profile: TemplateProfile) -> None:
             log="\n".join(f"{i.code}: {i.message}" for i in blockers),
         )
 
-def calibrate_now() -> CalibrateResponse:
-    """Measure fit constants for the active template now and hot-reload them.
+def calibrate_now() -> CalibrationJob:
+    """Start measuring the active template and keep its lock until measurement ends."""
+    with template_calibration.changing(tune=True) as change:
+        if not config.DEFAULT_TEMPLATE_PATH.exists():
+            raise FileNotFoundError("Install a template before tuning page fit.")
+        return change.start()
 
-    Raises `FileNotFoundError` without a tagged template. A failed measurement (no PDF
-    engine, a render error) comes back as ``ok=False`` with the reason in ``log``; the
-    previous constants stay in effect.
-    """
-    tagged = config.DEFAULT_TEMPLATE_PATH
-    if not tagged.exists():
-        raise FileNotFoundError("Install a template before tuning page fit.")
-    with template_ops.LOCK:
-        try:
-            result = calibrate.run(verify_anchors=True)
-        except Exception as exc:  # noqa: BLE001 - reported to the UI, never swallowed
-            return CalibrateResponse(
-                ok=False,
-                log=f"Calibration failed: {exc}",
-                calibration=template_info._calibration_info(tagged),
-            )
-        config.reload_calibration()
-        return CalibrateResponse(
-            ok=True,
-            log=result.log,
-            warnings=list(result.warnings or []),
-            calibration=template_info._calibration_info(tagged),
-        )
-
-def _maybe_calibrate(log: str, *, do_calibrate: bool) -> str:
-    """Optionally measure fit constants and hot-reload them into `config`.
-
-    Runs under `LOCK` so Word/LibreOffice is not concurrent with preview. Failures are
-    appended to the log but do not undo a successful template install.
-    """
-    if not do_calibrate:
-        return log
-    with template_ops.LOCK:
-        try:
-            # A fresh template install changes `template_sha256`, so the render-anchor
-            # check re-baselines against this workspace's own resume+template rather
-            # than warning — see `calibrate.check_render_anchors`.
-            result = calibrate.run(verify_anchors=True)
-            config.reload_calibration()
-            combined = (log + "\n\n" + result.log).strip()
-            if result.warnings:
-                combined += "\n" + "\n".join(f"warning: {w}" for w in result.warnings)
-            return combined
-        except Exception as exc:
-            return (log + f"\n\nCalibration failed (template install kept): {exc}").strip()
 
 def install_baseline(
     raw: bytes,
@@ -206,38 +165,10 @@ def install_baseline(
         else template_library_store._default_label_from_filename(filename)
     )
 
-    with template_ops.LOCK:
-        template_library_store._library_seed_if_empty()
-        template_library_store._library_preserve_orphan_live()
-        template_library_store._library_ensure_room_for_new(
-            label=resolved_label, replace=replace
-        )
-
-    # `_install_with_profile` snapshots the library entry itself, inside the same
-    # `LOCK` hold as its commit — see its docstring. It is not done here, in a second
-    # separate acquisition, specifically to close that gap.
-    response = _install_with_profile(
-        raw, filename, profile, label=resolved_label, replace=replace
+    return _install_with_profile(
+        raw, filename, profile, label=resolved_label, replace=replace, do_calibrate=do_calibrate
     )
 
-    # The wizard's cached upload (for remap/preview) has now become the live template;
-    # nothing further needs it, and keeping it around would just be dead weight until
-    # `_prune_upload_cache`'s 24h sweep got to it.
-    template_uploads.clear_upload_cache()
-
-    # Before calibrating: the calibration digest covers the master resume, so renaming
-    # its sections afterwards would mark a fresh measurement stale straight away.
-    installed = load_profile()
-    title_changes = section_title_sync.sync_active(installed) if installed else []
-    log = response.log
-    if do_calibrate:
-        log = _maybe_calibrate(log, do_calibrate=True)
-    return TemplateBuildResponse(
-        ok=True,
-        log=log,
-        info=template_info.info(),
-        title_changes=[list(change) for change in title_changes],
-    )
 
 def _install_with_profile(
     raw: bytes,
@@ -245,6 +176,7 @@ def _install_with_profile(
     profile: TemplateProfile | dict,
     *,
     label: str,
+    do_calibrate: bool,
     replace: bool = False,
 ) -> TemplateBuildResponse:
     """Staged profile install: build + smoke-render, then atomic commit.
@@ -266,7 +198,10 @@ def _install_with_profile(
     if blockers:
         raise template_ops.TemplateValidationError("; ".join(i.message for i in blockers))
 
-    with template_ops.LOCK:
+    with template_calibration.changing(tune=do_calibrate) as change:
+        template_library_store._library_seed_if_empty()
+        template_library_store._library_preserve_orphan_live()
+        template_library_store._library_ensure_room_for_new(label=label, replace=replace)
         with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
             tmp.write(raw)
             tmp_path = Path(tmp.name)
@@ -389,6 +324,13 @@ def _install_with_profile(
             from resume_tailor.document.cover_template import ensure_cover_template
 
             ensure_cover_template(src=baseline, profile=confirmed)
-            return TemplateBuildResponse(ok=True, log=log.strip(), info=template_info.info())
+            template_uploads.clear_upload_cache()
+            installed = load_profile()
+            titles = section_title_sync.sync_unlocked(installed) if installed else []
+            response = TemplateBuildResponse(
+                ok=True, log=log.strip(), info=template_info.info(),
+                title_changes=[list(pair) for pair in titles],
+            )
+            return change.installed(response, do_calibrate)
         finally:
             tmp_path.unlink(missing_ok=True)

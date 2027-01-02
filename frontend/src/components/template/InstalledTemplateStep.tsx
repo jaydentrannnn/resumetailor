@@ -14,7 +14,7 @@ export function InstalledTemplateStep({ state }: { state: ReturnType<typeof useT
       {lastBuildOk === true && wizardStep === "done" ? (
         <p className="mt-4 border-t border-line pt-4 text-sm text-accent">
           Template installed.
-          {info?.calibration.stale
+          {error || info?.calibration.stale
             ? " Page fit has not been tuned for it yet: press Tune page fit on the Template page."
             : calibrateAlso
               ? " Page fit was tuned for it."

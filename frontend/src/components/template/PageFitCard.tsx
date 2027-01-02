@@ -28,7 +28,9 @@ export function PageFitCard({ calibration }: { calibration: CalibrationInfo }) {
       else toast.error("Couldn't tune page fit", result.log.split("\n")[0]);
       await refresh();
     } catch (reason) {
-      toast.error("Couldn't tune page fit", describe(reason).detail);
+      const message = describe(reason).detail;
+      setLog(message);
+      toast.error("Couldn't tune page fit", message);
     } finally {
       setRunning(false);
     }

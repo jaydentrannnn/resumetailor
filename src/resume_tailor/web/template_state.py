@@ -18,6 +18,9 @@ def snapshot() -> dict:
 
 
 def switched(result: TemplateBuildResponse) -> TemplateBuildResponse:
+    if result.calibration_job:
+        # The measuring thread still owns LOCK. The caller refreshes after it finishes.
+        return result
     result.snapshot = snapshot()
     result.info = TemplateInfoResponse.model_validate(result.snapshot["info"])
     return result

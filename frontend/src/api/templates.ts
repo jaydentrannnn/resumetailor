@@ -1,6 +1,8 @@
 /** Resume templates: info, analysis, previews, upload, library, calibration, defaults. */
 
 import { request, templateErrorDetail } from "./core";
+import { startAdaptivePoll } from "../lib/adaptivePoll";
+import { describe } from "../lib/errors";
 
 export type TemplateFileInfo = {
   exists: boolean;
@@ -26,9 +28,36 @@ export type CalibrateResult = {
   calibration: CalibrationInfo;
 };
 
-export function calibrateTemplate(): Promise<CalibrateResult> {
-  /** Measure page-fit constants for the active template (takes a few seconds). */
-  return request<CalibrateResult>("/api/template/calibrate", { method: "POST" });
+type CalibrationJob =
+  | { state: "idle"; id: null }
+  | { state: "running"; id: string }
+  | { state: "done"; id: string; result: CalibrateResult }
+  | { state: "error"; id: string; error: string };
+
+const calibrationPath = "/api/template/calibrate";
+
+async function measurement(job: CalibrationJob): Promise<CalibrateResult> {
+  if (job.state === "done") return job.result;
+  if (job.state === "error") throw new Error(job.error);
+  if (job.state === "idle") throw new Error("Page fit measurement stopped. Try again.");
+  return new Promise((resolve, reject) => {
+    const poll = startAdaptivePoll(async () => {
+      try {
+        const next = await request<CalibrationJob>(calibrationPath);
+        if (next.id !== job.id) throw new Error("Page fit measurement was interrupted. Try again.");
+        if (next.state === "running") return true;
+        resolve(measurement(next));
+      } catch (error) {
+        reject(error);
+      }
+      poll.stop();
+      return false;
+    });
+  });
+}
+
+export async function calibrateTemplate(): Promise<CalibrateResult> {
+  return measurement(await request<CalibrationJob>(calibrationPath, { method: "POST" }));
 }
 
 export type TemplateProfileSummary = {
@@ -62,9 +91,28 @@ export type TemplateBuildResponse = {
   log: string;
   info: TemplateInfo | null;
   snapshot?: TemplateSnapshot | null;
+  calibration_job?: CalibrationJob | null;
+  calibrationError?: string;
   /** `[old, new]` resume section titles renamed to the template's headings. */
   title_changes?: [string, string][];
 };
+
+/** Keep a successful install even when the optional measurement fails. */
+async function installed(res: Response): Promise<TemplateBuildResponse> {
+  const build = (await res.json()) as TemplateBuildResponse;
+  const job = build.calibration_job;
+  if (!job) return build;
+  try {
+    const result = await measurement(job);
+    if (build.info) build.info.calibration = result.calibration;
+    if (job.state === "running") build.log += "\n\n" + result.log;
+    for (const warning of result.warnings) build.log += "\nwarning: " + warning;
+  } catch (error) {
+    build.calibrationError = describe(error).detail;
+    build.log += "\n\n" + build.calibrationError;
+  }
+  return build;
+}
 
 /** The build log with any section-title renames listed first. */
 export function buildLogWithTitles(result: TemplateBuildResponse): string | null {
@@ -285,7 +333,7 @@ export async function uploadTemplate(
   if (!res.ok) {
     throw new Error(await templateErrorDetail(res));
   }
-  return res.json() as Promise<TemplateBuildResponse>;
+  return installed(res);
 }
 
 /**
@@ -324,7 +372,7 @@ export async function installDefaultTemplate(
   if (!res.ok) {
     throw new Error(await templateErrorDetail(res));
   }
-  return res.json() as Promise<TemplateBuildResponse>;
+  return installed(res);
 }
 
 export function defaultTemplateThumbUrl(name: string): string {
@@ -345,7 +393,7 @@ export async function activateTemplateLibrary(
   if (!res.ok) {
     throw new Error(await templateErrorDetail(res));
   }
-  return res.json() as Promise<TemplateBuildResponse>;
+  return installed(res);
 }
 
 /**

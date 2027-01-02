@@ -1132,6 +1132,13 @@ class CalibrateResponse(BaseModel):
     calibration: CalibrationInfo
 
 
+class CalibrationJob(BaseModel):
+    id: str | None = None
+    state: Literal["idle", "running", "done", "error"] = "idle"
+    result: CalibrateResponse | None = None
+    error: str | None = None
+
+
 class TemplateCustomFieldOut(BaseModel):
     """One editable extra line of the active template."""
 
@@ -1177,6 +1184,7 @@ class TemplateBuildResponse(BaseModel):
     log: str = ""
     info: TemplateInfoResponse | None = None
     snapshot: dict | None = None
+    calibration_job: CalibrationJob | None = None
     #: `[old, new]` master-resume section titles renamed to the template's headings.
     title_changes: list[list[str]] = Field(default_factory=list)
 
@@ -1546,7 +1554,7 @@ class ApplicantProfileResponse(BaseModel):
     profile: ApplicantProfile
     seeded: bool = False
     workday_password_set: bool = False
-    #: Profile fields forms ask for that this profile leaves blank (`packet_profile_fields.profile_gaps`).
+    #: Blank profile fields that forms ask for (`packet_profile_fields.profile_gaps`).
     gaps: list[ProfileGap] = Field(default_factory=list)
     #: Harmless answers used when the profile field is blank (`packet_profile_fields.DEFAULTS`).
     defaults: dict[str, str] = Field(default_factory=dict)

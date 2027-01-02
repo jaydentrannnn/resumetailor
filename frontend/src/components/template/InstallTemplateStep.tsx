@@ -73,7 +73,7 @@ export function InstallTemplateStep({
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={!canInstall || importBusy}
+          disabled={!canInstall || uploading || importBusy}
           onClick={() => void runInstall()}
           className={buttonClass("primary", "sm")}
         >
