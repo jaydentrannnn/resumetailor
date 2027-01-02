@@ -64,10 +64,12 @@ def create_workspace(body: WorkspaceCreateRequest) -> WorkspaceListResponse:
             raise _busy_conflict("duplicating a profile")
         with template_ops.LOCK:
             try:
-                source = workspace.resolve(body.copy_from)
-                copied = config.workspace_paths(source.id)["TEMPLATES_DIR"]
-                with storage.holding(storage.folder_bytes(copied)):
-                    workspace.create(body.label, copy_from=source.id)
+                copied = sum(  # nothing for an unknown profile: `create` refuses it
+                    storage.folder_bytes(config.workspace_paths(entry.id)["TEMPLATES_DIR"])
+                    for entry in workspace.list_workspaces() if entry.id == body.copy_from
+                )
+                with storage.holding(copied):
+                    workspace.create(body.label, copy_from=body.copy_from)
             except workspace.WorkspaceError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
     else:
