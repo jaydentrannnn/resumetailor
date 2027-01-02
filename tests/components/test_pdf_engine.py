@@ -105,7 +105,7 @@ def test_adding_libreoffice_switches_to_it_and_measures_page_fit(computer, monke
     monkeypatch.setattr(template_calibration, "changing", changing)
     monkeypatch.setattr(pdf_engine, "_RETRY_SECONDS", 0)
     pdf_engine._added()
-    assert config.PDF_BACKEND == "soffice" and config.SOFFICE_BINARY == computer["soffice"]
+    assert config.PDF_BACKEND == "soffice" and computer["soffice"] == config.SOFFICE_BINARY
     assert not busy and _Change.started == 1
 
 

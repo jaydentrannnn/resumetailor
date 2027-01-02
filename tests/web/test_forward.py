@@ -16,6 +16,7 @@ from resume_tailor.apply.funnel import store
 from resume_tailor.link import client_side as laptop
 from resume_tailor.link import server_side
 from resume_tailor.pipeline import runs
+from resume_tailor.web import app as web_app
 from resume_tailor.web import forward, forward_rules
 from resume_tailor.web import state as web_state
 from resume_tailor.web.app import app
@@ -127,13 +128,18 @@ def test_every_new_group_of_routes_gets_a_side():
     assert here == _HERE
 
 
-def test_the_mailbox_is_the_servers(page):
-    """The server reads the job mail, also while this computer is off."""
+def test_the_mailbox_and_the_nightly_search_are_the_servers(page, monkeypatch):
+    """The server works on, also while this computer is off."""
+    searches = []
+    monkeypatch.setattr(
+        web_app, "_start_daily_run", lambda: searches.append(config.is_server())
+    )
     page.get("/api/mail/account")
     assert page.server.sent[-1] == ("GET", "/api/mail/account")
     for path in ("/api/mail/account/check", "/api/applications/daily-run"):
         page.post(path)
         assert page.server.sent[-1] == ("POST", path)
+    assert searches == [True]
 
 
 def test_the_account_says_which_ai_it_has_but_is_no_browser_sign_in(page):
