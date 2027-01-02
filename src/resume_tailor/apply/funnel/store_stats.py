@@ -95,7 +95,7 @@ def _reached_at(app: store_models.Application, statuses: frozenset[str]) -> str 
     return None
 
 
-def _sent_at(app: store_models.Application) -> str | None:
+def sent_at(app: store_models.Application) -> str | None:
     """When ``app`` went out."""
     return _reached_at(app, _SENT_STATUSES)
 
@@ -134,7 +134,7 @@ def progress_stats(
     sent = [
         SentApplication(at=at, company=app.company)
         for app in rows
-        if (at := _sent_at(app)) is not None
+        if (at := sent_at(app)) is not None
     ]
     sent.sort(key=lambda item: item.at)
     live = [app for app in rows if not app.archived_at]

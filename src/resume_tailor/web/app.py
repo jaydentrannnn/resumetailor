@@ -403,6 +403,9 @@ app.add_middleware(security.RequestGateMiddleware)
 # Imported after `app` exists and its middleware is added, deliberately.
 from resume_tailor.web.routes import (  # noqa: E402, I001
     account as _account_routes,
+    admin as _admin_routes,
+    admin_server as _admin_server_routes,
+    admin_work as _admin_work_routes,
     after_send as _after_send_routes,
     agent_connect as _agent_connect_routes,
     answers as _answers_routes,
@@ -454,7 +457,7 @@ for _router in (
     _cover_letter_routes, _template_edit_routes, _vertex_routes, _desktop_routes,
     _mail_updates_routes, _pay_routes, _company_research_routes, _evidence_routes,
     _tracker_routes, _mail_account_routes, _mail_messages_routes, _agent_connect_routes,
-    _link_routes, _account_routes,
+    _link_routes, _account_routes, _admin_routes, _admin_server_routes, _admin_work_routes,
 ):
     app.include_router(_router.router)
 

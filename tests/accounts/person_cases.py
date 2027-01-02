@@ -117,6 +117,15 @@ GET = [
     "link/status",
     "link/ready",
     "link/applications/{server_id}/bundle.zip",
+    "account",
+    "admin/people",
+    "admin/people/{person_id}/work",
+    "admin/people/{person_id}/work/resumes/{profile}/{run}/{file}",
+    "admin/archives",
+    "admin/server",
+    "admin/shared-keys",
+    "admin/models",
+    "admin/log",
 ]
 
 DELETE = [
@@ -138,6 +147,10 @@ DELETE = [
     "applications/{source_job_id}/company-research/facts/{fact_id}",
     "evidence/sources/{source_id}",
     "mail/account",
+    "admin/people/{person_id}/keys/{name}",
+    "admin/people/{person_id}/mailbox",
+    "admin/archives/{archive_id}",
+    "admin/shared-keys/{provider}",
 ]
 
 POST = [
@@ -179,18 +192,24 @@ POST = [
     "mail/account/check",
     "mail/action-items/{item_id}/done",
     "mail/action-items/{item_id}/reopen",
+    "account/accept-notice",
+    "account/sign-out",
+    "admin/people/{person_id}/sign-in-link",
+    "admin/people/{person_id}/laptop-code",
 ]
 
 
 def arguments(server, path):
     ids = server.ids.copy()
     ids.update(kind="resume-pdf", action="open", flow_id=server.ann.id, pairing_id=server.ann.id)
+    ids.update(person_id=server.ann.id, archive_id=server.ann.id, provider="gemini",
+               profile=ids["workspace_id"], run=server.ann.run, file="resume.pdf")
     if "attempts/" in path:
         ids["name"] = "tailored.pdf"
     elif "submit-evidence/" in path:
         ids["name"] = "after.json"
     else:
-        ids["name"] = KEY if path.startswith("secrets/") else ids["entry_id"]
+        ids["name"] = KEY if path.startswith(("secrets/", "admin/")) else ids["entry_id"]
     if path.endswith("/events"):
         ids["job_id"] = ids["queued"]
     return ids
@@ -343,6 +362,14 @@ def inputs(server):
         ),
         "POST link/check": dict(server_ids=app_ids),
         "POST link/postings": dict(postings=[dict(laptop_id=ann.app, row=row, jd_text=path)]),
+        "POST admin/people": dict(name="Mallory", role="admin"),
+        "PATCH admin/people/{person_id}": dict(status="paused"),
+        "DELETE admin/people/{person_id}": dict(confirm="Ann"),
+        "POST admin/people/{person_id}/sign-out": {},
+        "PUT admin/people/{person_id}/keys/{name}": dict(value=name),
+        "PUT admin/shared-keys/{provider}": dict(value=name),
+        "PUT admin/server/settings": dict(jobs_at_once=8),
+        "POST admin/server/tasks": dict(action="rollback"),
         # This leaves Bob busy. Keep it after routes which require an idle queue.
         "POST jobs": posting,
     }
