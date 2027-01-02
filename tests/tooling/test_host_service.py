@@ -57,7 +57,7 @@ case "${0##*/} $*" in
         echo old ;;
     'docker image inspect -f '*candidate) echo candidate ;;
     'docker image inspect -f '*) echo current ;;
-    'docker run '*) cat >/dev/null; exit "${CHECK:-0}" ;;
+    'docker run '*) cat >/dev/null; echo "${DAMAGED:-}"; exit "${CHECK:-0}" ;;
     'docker image rm '*) touch "$ROOT/removed" ;;
     'docker compose '*" ps -q app") echo app-id ;;
     'docker compose '*" up "*)
@@ -120,6 +120,15 @@ esac
         before = json.loads(self.report.read_text())
         self.assertTrue(before["last_backup_at"])
         self.assertFalse(before["backup_error"])
+        self.assertEqual(before["damaged_accounts"], [])
+        calls = self.log.read_text()
+        self.assertIn("docker run --rm -i --network none --read-only --user 1000:1000", calls)
+        self.run_script("backup.sh", CHECK="1", expected=1)
+        self.assertEqual(self.log.read_text().count("restic backup"), 1)
+        self.run_script("backup.sh", DAMAGED="aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb")
+        before = json.loads(self.report.read_text())
+        self.assertEqual(before["damaged_accounts"], ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"])
+        self.assertEqual(self.log.read_text().count("restic backup"), 2)
         self.run_script("backup.sh", FAIL="1", expected=1)
         after = json.loads(self.report.read_text())
         self.assertEqual(before["last_backup_at"], after["last_backup_at"])

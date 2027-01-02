@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 from typing import cast, get_args
 
 from resume_tailor import config
+from resume_tailor.accounts import store
 from resume_tailor.web.admin_schemas import HostAction, HostStatus, HostTask
 
 _REPORT = Path("/app/host/status.json")
@@ -34,6 +35,10 @@ def status() -> HostStatus:
         report = HostStatus.model_validate_json(_read(_REPORT, 8192)[0])
     except (OSError, ValueError, config.NoPerson):
         report = HostStatus()
+    if report.damaged_accounts and not report.backup_error:
+        names = [person.name for person in map(store.get, report.damaged_accounts) if person]
+        if names:
+            report.backup_error = f"Backed up, but a database is damaged: {', '.join(names)}."
     if report.task and report.task.state == "running":
         return report
     try:

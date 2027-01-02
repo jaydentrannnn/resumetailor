@@ -89,12 +89,13 @@ def publish(report):
     tmp.replace(REPORT)
 
 
-def backup_result(success):
+def backup_result(success, damaged):
     # backup.sh holds the same lock, whether called by hand, on a timer or by update.
     report = read()
     if success:
         report["last_backup_at"] = now().isoformat()
         report["backup_error"] = ""
+        report["damaged_accounts"] = damaged
     else:
         report["backup_error"] = "Backup failed. Check the backup disk and the backup log."
     publish(report)
@@ -157,7 +158,7 @@ def handle(lock):
 
 def main():
     if sys.argv[1:2] == ["backup-result"]:
-        backup_result(sys.argv[2] == "0")
+        backup_result(sys.argv[2] == "0", sys.argv[3:])
         return
     with (ROOT / "lock").open("a") as lock:
         try:

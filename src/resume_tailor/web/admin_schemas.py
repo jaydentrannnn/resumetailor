@@ -230,6 +230,9 @@ class HostStatus(BaseModel):
     reported_at: str | None = None
     last_backup_at: str | None = None
     backup_error: str = ""
+    #: Accounts whose database was damaged in that backup; `accounts.host` names them in
+    #: ``backup_error``.
+    damaged_accounts: list[str] = Field(default=[], exclude=True)
     disk_free_gb: float | None = None
     disk_total_gb: float | None = None
     backup_free_gb: float | None = None

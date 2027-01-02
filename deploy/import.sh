@@ -10,8 +10,9 @@ stage=$(mktemp -d "$root/import.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 tar -xzf "$2" -C "$stage" --no-same-owner
 [[ -d $stage/data ]] || die "That file is not a copy of ResumeTailor data."
-[[ -z $(find "$stage" ! -type d ! -type f -print -quit) ]] || die "The copy contains links."
+check_files "$stage"
 chown -R 1000:1000 "$stage"
+check_databases "$stage" >/dev/null
 compose stop
 # What the account held until now is kept beside the app, for you to delete later.
 before=$root/before-import/$id-$(date +%Y%m%d-%H%M%S)

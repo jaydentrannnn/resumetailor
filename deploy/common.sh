@@ -70,28 +70,22 @@ start_app() {
     compose up -d --wait --wait-timeout 120
 }
 
-# Work only on a private copy. SQLite replays committed WAL frames when it opens
-# the database. A checkpoint leaves one self-contained file for each profile.
-check_copy() {
-    python3 - "$1" <<'PY'
-import sqlite3
-import sys
-from contextlib import closing
-from pathlib import Path
+# A copy with a link could send a later step to a file outside it.
+check_files() {
+    [[ -z $(find "$1" ! -type d ! -type f -print -quit) ]] ||
+        die "The copy contains links or special files."
+}
 
-copy = Path(sys.argv[1])
-if not (copy / "secrets").is_file():
-    raise SystemExit("The copy has no secrets file.")
-for path in copy.rglob("*"):
-    # SQLite also opens side files (-wal, -shm and -journal) by name.
-    if path.is_symlink() or not (path.is_dir() or path.is_file()):
-        raise SystemExit("The copy contains links or special files.")
-for path in copy.rglob("*.db"):
-    with closing(sqlite3.connect(path)) as db:
-        if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
-            raise SystemExit("Could not checkpoint the backup.")
-        if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-            raise SystemExit("Database check failed.")
-    print("Checked", ascii(str(path.relative_to(copy))))
-PY
+# Make each database in a private copy one self-contained file, and check it. People choose
+# the files in their folders, and opening a database can delete a file that the one beside
+# it names. So root never opens one: the app's image does, and it sees only this copy.
+# Prints the accounts whose own database is damaged.
+check_databases() {
+    local name mounts=()
+    for name in data templates output cache; do
+        if [[ -d $1/$name ]]; then mounts+=(-v "$1/$name:/check/$name"); fi
+    done
+    docker run --rm -i --network none --read-only --user 1000:1000 --cap-drop ALL \
+        --security-opt no-new-privileges --memory 1g --tmpfs /tmp:rw,nosuid,nodev \
+        "${mounts[@]}" "$image:current" python -I - < "$deploy/check_databases.py"
 }

@@ -7,5 +7,7 @@ mkdir -p -- "$1"
 [[ -z $(find "$1" -mindepth 1 -print -quit) ]] || die "The folder is not empty."
 chmod 700 "$1"
 restic restore "${2:-latest}" --tag resumetailor --target "$1" --overwrite never --verify
-check_copy "$1/app"
+# The databases were checked before this backup was stored, and --verify compared the files.
+check_files "$1/app"
+[[ -f $1/app/secrets ]] || die "The backup has no secrets file."
 echo "Checked restored files in $1/app"

@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from resume_tailor.accounts import host
+from resume_tailor.accounts import host, store
 from resume_tailor.web.admin_schemas import HostStatus
 
 
@@ -31,6 +31,15 @@ def test_request_and_report(mailbox):
     with pytest.raises(ValueError, match="five minutes"):
         host.ask("rollback")
     assert not slot.exists()
+
+
+def test_a_damaged_database_is_named(mailbox, on_server):
+    mailbox[0].write_text(json.dumps({"damaged_accounts": [on_server.id, "0" * 16]}))
+    status = host.status()
+    assert status.backup_error == f"Backed up, but a database is damaged: {store.get(on_server.id).name}."
+    assert "damaged_accounts" not in status.model_dump()
+    mailbox[0].write_text(json.dumps({"damaged_accounts": [on_server.id], "backup_error": "Full."}))
+    assert host.status().backup_error == "Full."
 
 
 def test_broken_mailbox(mailbox):

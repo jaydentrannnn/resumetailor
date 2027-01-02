@@ -5,12 +5,13 @@ source "$(dirname "$0")/common.sh"
 # every database's WAL. Verify the copy and encrypt it after the app is running again.
 backup_app() (
     set -e
-    local stage="" paused="" id
+    local stage="" paused="" damaged="" id
     finish_backup() {
         local result=$?
         if [[ -n $paused ]]; then docker unpause "$paused" || result=1; fi
         if [[ -n $stage ]]; then rm -rf -- "$stage" || result=1; fi
-        python3 -I "$deploy/host.py" backup-result "$result"
+        # shellcheck disable=SC2086  # one argument for each account
+        python3 -I "$deploy/host.py" backup-result "$result" $damaged
         exit "$result"
     }
     trap finish_backup EXIT
@@ -29,8 +30,11 @@ backup_app() (
         docker unpause "$paused" >/dev/null
         paused=""
     fi
+    check_files "$stage/app"
+    [[ -f $stage/app/secrets ]] || die "The copy has no secrets file."
+    # One person's damaged database must not stop everyone's backup. The admin page says so.
+    damaged=$(check_databases "$stage/app")
     cd "$stage"
-    check_copy app
     restic backup --tag resumetailor app
     restic check --read-data
     restic forget --tag resumetailor --group-by tags --keep-daily 7 --keep-weekly 4 --prune

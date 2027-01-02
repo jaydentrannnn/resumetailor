@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
 import zipfile
+from contextlib import closing
 from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path, PurePosixPath
@@ -35,7 +37,9 @@ FORMAT = "resumetailor-export"
 FORMAT_VERSION = 1
 #: Never exported: credentials and machine-local state.
 _EXCLUDED_NAMES = frozenset({"secrets.enc", ".secret_key", ".session_token"})
-_EXCLUDED_SUFFIXES = (".db-wal", ".db-shm", ".tmp")
+_EXCLUDED_SUFFIXES = (".db-journal", ".db-wal", ".db-shm", ".tmp")
+#: SQLite opens these beside a database, and a journal can name any file for it to delete.
+_DATABASE_SUFFIXES = (".db", "-journal", "-wal", "-shm")
 #: `web.job_store.FOLDER`: unfinished tailoring jobs belong to the running app.
 _QUEUE_FOLDER = "tailor_queue"
 _ROOTS = ("DATA_DIR", "TEMPLATES_DIR", "OUTPUT_DIR")
@@ -126,9 +130,9 @@ def _write_export(target_path: Path, workspace_id: str, *, include_output: bool)
                 if root_key == "DATA_DIR" and path.relative_to(root).parts[0] == _QUEUE_FOLDER:
                     continue
                 arcname = f"{prefix}/{path.relative_to(root).as_posix()}"
-                if path.name == db.DB_NAME:
+                if path == db.db_path(paths["DATA_DIR"]):
                     archive.writestr(arcname, _db_snapshot(path))
-                else:
+                elif path.suffix.lower() != ".db":
                     archive.write(path, arcname)
 
 
@@ -161,6 +165,8 @@ def _safe_member(name: str) -> PurePosixPath | None:
     if pure.is_absolute() or ".." in pure.parts or "\\" in name or not pure.parts:
         return None
     if pure.parts[0] not in {"data", "templates", "output"} or len(pure.parts) < 2:
+        return None
+    if os.name == "nt" and ":" in name:  # a drive, or a stream of another file
         return None
     return pure
 
@@ -256,20 +262,48 @@ def import_zip(
                 "templates": paths["TEMPLATES_DIR"],
                 "output": paths["OUTPUT_DIR"],
             }
-            for member, safe in planned:
-                target = roots[safe.parts[0]].joinpath(*safe.parts[1:])
-                if safe.parts[0] == "data" and safe.parts[1:] == ("workspace.json",):
-                    continue  # the new profile keeps its own identity file
-                if safe.parts[:2] == ("data", _QUEUE_FOLDER):
-                    continue  # an import never starts AI runs at the next launch
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(member) as src_member, target.open("wb") as dest:
-                    shutil.copyfileobj(src_member, dest)
-        stored_paths.rebase(entry.id)
+            try:
+                for member, safe in planned:
+                    target = roots[safe.parts[0]].joinpath(*safe.parts[1:])
+                    if safe.parts[0] == "data" and safe.parts[1:] == ("workspace.json",):
+                        continue  # the new profile keeps its own identity file
+                    if safe.parts[:2] == ("data", _QUEUE_FOLDER):
+                        continue  # an import never starts AI runs at the next launch
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(member) as src_member, target.open("wb") as dest:
+                        shutil.copyfileobj(src_member, dest)
+                _check_database(roots)
+                stored_paths.rebase(entry.id)
+            except BaseException as exc:
+                workspace.delete(entry.id)
+                if isinstance(exc, sqlite3.Error):
+                    raise TransferError("The database in this export is damaged.") from exc
+                raise
         return entry
     finally:
         if should_close:
             file_obj.close()
+
+
+def _check_database(roots: dict[str, Path]) -> None:
+    """Keep only the profile's own database, and raise unless it is a healthy one.
+
+    Before anything opens it, and by the names really on disk: Windows drops the dot of
+    ``app.db-journal.``."""
+    own = db.db_path(roots["data"])
+    for root in roots.values():
+        for path in list(root.rglob("*")):
+            if path != own and path.name.lower().endswith(_DATABASE_SUFFIXES) and path.is_file():
+                path.unlink()
+    if not own.is_file():
+        return
+    with closing(sqlite3.connect(own)) as conn:
+        if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise TransferError("The database in this export is damaged.")
+        versions = [int(v) for (v,) in conn.execute("SELECT version FROM schema_migrations")
+                    if str(v).isdigit()]
+    if max(versions, default=0) > db.SCHEMA_VERSION:
+        raise TransferError("This export's database is newer than this app. Update the app first.")
 
 
 def _create_unique(label: str) -> workspace.WorkspaceEntry:

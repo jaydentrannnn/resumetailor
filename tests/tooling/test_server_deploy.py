@@ -5,12 +5,14 @@ import re
 import shutil
 import sqlite3
 import subprocess
-import sys
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 import yaml
+
+from deploy import check_databases
+from tests import evil_journal
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy"
@@ -117,13 +119,15 @@ def test_setup_keeps_existing_secrets():
     assert "RESUME_TAILOR_SECRET_KEY=" in guarded and '> "$tmp/secrets"' in guarded
 
 
-def test_backup_preserves_committed_wal_rows(tmp_path):
-    # Exercise the same staged-copy check Bash runs on Ubuntu, using this test's Python.
-    check = (DEPLOY / "common.sh").read_text().split("<<'PY'\n")[1].split("\nPY\n")[0]
+def _copy(folder: Path, where: str) -> Path:
+    path = folder / where
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def test_backup_preserves_committed_wal_rows(tmp_path, capsys):
     source = tmp_path / "app.db"
-    dest = tmp_path / "app"
-    dest.mkdir(parents=True)
-    (dest / "secrets").touch()
+    dest = _copy(tmp_path / "copy", "data/people/0123456789abcdef/app.db")
     with closing(sqlite3.connect(source)) as db:
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("CREATE TABLE example(value)")
@@ -131,8 +135,38 @@ def test_backup_preserves_committed_wal_rows(tmp_path):
         db.commit()
         db.execute("INSERT INTO example VALUES (43)")
         # Windows locks the shared memory file. SQLite rebuilds it from the WAL.
-        for path in (source, tmp_path / "app.db-wal"):
-            shutil.copyfile(path, dest / path.name)
-    subprocess.run([sys.executable, "-", str(dest)], input=check, text=True, check=True)
-    with closing(sqlite3.connect(dest / "app.db")) as restored:
+        for name in ("app.db", "app.db-wal"):
+            shutil.copyfile(tmp_path / name, dest.with_name(name))
+    check_databases.main(tmp_path / "copy")
+    assert capsys.readouterr().out == "\n"
+    with closing(sqlite3.connect(dest)) as restored:
         assert restored.execute("SELECT * FROM example").fetchall() == [(42,)]
+
+
+def test_one_persons_files_cannot_spoil_the_backup(tmp_path, capsys):
+    """Nor delete another person's file from it (see `tests/evil_journal.py`)."""
+    healthy = evil_journal.database(tmp_path)
+    root = tmp_path / "copy"
+    accounts = _copy(root, "data/server/accounts.db")
+    friend = _copy(root, "data/people/aaaaaaaaaaaaaaaa/workspaces/default/app.db")
+    mine = _copy(root, "data/people/bbbbbbbbbbbbbbbb/workspaces/default/x.db")
+    for path in (accounts, friend, mine):
+        path.write_bytes(healthy)
+    mine.with_name("x.db-journal").write_bytes(evil_journal.journal(healthy, friend))
+    mine.with_name("broken.db").write_bytes(b"not a database")
+    check_databases.main(root)
+    assert capsys.readouterr().out == "bbbbbbbbbbbbbbbb\n"
+    assert friend.read_bytes()[:16] == healthy[:16]
+    accounts.write_bytes(b"not a database")
+    with pytest.raises(SystemExit, match="accounts.db"):
+        check_databases.main(root)
+
+
+def test_root_never_opens_a_database():
+    """People choose the files in their folders; only a container without rights opens them."""
+    for path in (*DEPLOY.glob("*.sh"), DEPLOY / "host.py"):
+        assert "sqlite" not in path.read_text(encoding="utf-8").lower(), path
+    check = (DEPLOY / "common.sh").read_text().split("check_databases() {")[1]
+    for flag in ("--network none", "--read-only", "--user 1000:1000", "--cap-drop ALL",
+                 "no-new-privileges", "--rm"):
+        assert flag in check, flag

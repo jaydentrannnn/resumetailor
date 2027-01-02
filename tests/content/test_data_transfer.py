@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import json
 import os
+import sqlite3
 import zipfile
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ from resume_tailor import config, workspace
 from resume_tailor.apply.funnel import store, store_models
 from resume_tailor.content import data_transfer
 from resume_tailor.workspace import bootstrap
+from tests import evil_journal
 from tests.test_workspace import isolated_roots  # noqa: F401 - pytest fixture
 
 
@@ -325,3 +328,44 @@ def test_export_round_trips_through_import(active):
         assert created["id"] != active
         imported_ws = workspace.resolve(created["id"])
         assert imported_ws is not None
+
+
+def _zip(**files: bytes) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("manifest.json", json.dumps({"format": data_transfer.FORMAT, "format_version": 1}))
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("name", ["data/app.db", "data/deeper/app.db", "output/x.db"])
+def test_an_imported_journal_never_deletes_another_file(active, tmp_path, name):
+    victim = tmp_path / "someone-elses.txt"
+    victim.write_text("keep me")
+    healthy = evil_journal.database(tmp_path)
+    side = {f"{name}-journal": evil_journal.journal(healthy, victim), f"{name}-wal": b"x",
+            f"{name}-shm": b"x"}
+    entry = data_transfer.import_zip(_zip(**{name: healthy}, **side))
+    data_transfer.export_zip_bytes(entry.id)
+    assert victim.read_text() == "keep me"
+    paths = config.workspace_paths(entry.id)
+    left = [p for root in ("DATA_DIR", "OUTPUT_DIR") for p in paths[root].rglob("*")
+            if ".db" in p.name.lower()]
+    assert left == ([paths["DATA_DIR"] / "app.db"] if name == "data/app.db" else [])
+
+
+def test_a_damaged_database_is_refused_and_leaves_no_profile(active, tmp_path):
+    healthy = evil_journal.database(tmp_path)
+    (tmp_path / "new.db").write_bytes(healthy)
+    with closing(sqlite3.connect(tmp_path / "new.db")) as conn:
+        conn.execute("INSERT INTO schema_migrations VALUES ('999', '')")
+        conn.commit()
+    for broken, why in (
+        (b"not a database", "damaged"), (healthy[:5000], "damaged"),
+        (healthy[:4096] + b"\xff" * (len(healthy) - 4096), "damaged"),
+        ((tmp_path / "new.db").read_bytes(), "newer"),
+    ):
+        with pytest.raises(data_transfer.TransferError, match=why):
+            data_transfer.import_zip(_zip(**{"data/app.db": broken}))
+    assert len(workspace.list_workspaces()) == 1
