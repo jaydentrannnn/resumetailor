@@ -50,6 +50,10 @@ def used(person: str) -> int:
     return total
 
 
+def forget(person: str) -> None:
+    _known.pop(person, None)
+
+
 def used_mb(person: str) -> int:
     return round(used(person) / MB)
 

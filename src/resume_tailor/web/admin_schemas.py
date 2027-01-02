@@ -45,6 +45,12 @@ class Account(BaseModel):
     storage_used_mb: int | None = None
 
 
+class SignedOut(BaseModel):
+    """Where the browser goes to end its sign-in at Cloudflare. None: just reload."""
+
+    sign_out_url: str | None = None
+
+
 # ---- People: /api/admin/people --------------------------------------------------------
 
 

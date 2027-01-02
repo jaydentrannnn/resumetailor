@@ -51,7 +51,8 @@ class Refused(config.NoPerson):
 
 @contextmanager
 def accounts_open() -> Iterator[None]:
-    """Let this block use the account list or the owner's keys. For `accounts` only."""
+    """Let this block use the account list, the owner's keys and the archives: every shared
+    name that starts with "accounts". For `accounts` only."""
     token = _accounts.set(True)
     try:
         yield
@@ -88,7 +89,7 @@ def _allowed(path: str, root: str, parts: list[str], event: str, mode: str) -> b
         return making if len(parts) == 1 else parts[1] == config.person_or_none()
     shared = _full_root(str(config.shared_dir()))
     if path == shared or path.startswith(shared + os.sep):
-        return _accounts.get() or not parts[-1].startswith("accounts")
+        return _accounts.get() or not any(part.startswith("accounts") for part in parts)
     if root == _full_root(str(config.base_root("OUTPUT_ROOT"))) and parts[0] == "logs":
         # The log is everyone's: it may be added to and rotated, never read.
         return making or event in {"os.remove", "os.rename"} or mode.startswith("a")

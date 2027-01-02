@@ -1,6 +1,6 @@
 """The people on a server and their sign-ins: ``<DATA_ROOT>/server/accounts.db``.
 
-`permissions`, `spending` and `admin_log` keep their tables in the same file.
+`permissions`, `spending`, `archive` and `admin_log` keep their tables in the same file.
 
 A token is 32 random bytes, and only its SHA-256 is stored, so a copy of this file signs
 nobody in. Each kind works in one place only (`web/security.py`):
@@ -18,13 +18,16 @@ import secrets
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from resume_tailor import config
 from resume_tailor.accounts import fence
+
+if TYPE_CHECKING:
+    from resume_tailor.accounts.archive import Archive
 
 Role = Literal["admin", "member"]
 Status = Literal["active", "paused"]
@@ -69,6 +72,7 @@ _MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE people ADD COLUMN email TEXT;
     ALTER TABLE people ADD COLUMN signed_out_at TEXT;
     ALTER TABLE people ADD COLUMN notice_at TEXT;
+    ALTER TABLE people ADD COLUMN seen_at TEXT;
     CREATE UNIQUE INDEX ux_people_email ON people(email) WHERE email IS NOT NULL;
     CREATE TABLE permissions(
         person_id TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE,
@@ -90,6 +94,13 @@ _MIGRATIONS: tuple[str, ...] = (
         output_tokens INTEGER
     );
     CREATE INDEX ix_spend_month ON spend(month, person_id);
+    CREATE TABLE archives(
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        removed_at TEXT NOT NULL,
+        delete_on TEXT NOT NULL,
+        size INTEGER NOT NULL
+    );
     CREATE TABLE admin_log(
         id INTEGER PRIMARY KEY,
         at TEXT NOT NULL,
@@ -126,10 +137,17 @@ class Person:
     def active(self) -> bool:
         return self.status == "active"
 
+    @property
+    def notice_needed(self) -> bool:
+        return self.role != "admin" and self.notice_at is None
+
 
 def path() -> Path:
     return config.shared_dir() / FILENAME
 
+
+#: Lets a block use the shared files nobody else may open (`accounts.fence`).
+private_files = fence.accounts_open
 
 #: Databases this process has brought up to date.
 _migrated: set[Path] = set()
@@ -256,12 +274,14 @@ def _keep_an_admin(conn: sqlite3.Connection, without: str) -> None:
         raise AccountError("The server needs at least one active admin.")
 
 
-def delete_person(person_id: str) -> None:
-    """Forget the account, its sign-ins and its permissions. Its folders are the
-    caller's (`accounts.archive`)."""
+def delete_person(person_id: str, archive: Archive) -> None:
+    """Forget the account, its sign-ins and its permissions, and note where its work
+    went. For `accounts.archive.remove`, which then deletes the folders."""
     with _changing() as conn:
         _keep_an_admin(conn, person_id)
         conn.execute("DELETE FROM people WHERE id=?", (person_id,))
+        conn.execute("INSERT INTO archives(id, name, removed_at, delete_on, size)"
+                     " VALUES(:id, :name, :removed_at, :delete_on, :size)", asdict(archive))
 
 
 def accept_notice(person_id: str) -> None:
@@ -378,11 +398,22 @@ def devices(person_id: str) -> dict[str, int]:
     return {kind: 0 for kind in LIFETIME} | {row["kind"]: row["n"] for row in rows}
 
 
+def saw(person_id: str) -> None:
+    """Somebody signed in by Cloudflare is here; those have no token of ours to mark."""
+    now = _now()
+    with _open() as conn:
+        conn.execute(
+            "UPDATE people SET seen_at=? WHERE id=? AND COALESCE(seen_at, '') < ?",
+            (now.isoformat(), person_id, (now - _TOUCH_EVERY).isoformat()),
+        )
+
+
 def last_seen(person_id: str) -> str | None:
-    """When any of their sign-ins was last used, to within ten minutes."""
+    """When they were last here, to within ten minutes."""
     with _open() as conn:
         return conn.execute(
-            "SELECT MAX(last_used_at) FROM tokens WHERE person_id=?", (person_id,)
+            "SELECT MAX(at) FROM (SELECT last_used_at AS at FROM tokens WHERE person_id=?"
+            " UNION ALL SELECT seen_at FROM people WHERE id=?)", (person_id, person_id),
         ).fetchone()[0]
 
 
@@ -395,14 +426,15 @@ def end_session(token: str) -> None:
 def sign_out(person_id: str, kind: Kind | None = None) -> int:
     """End a person's sign-ins: all of them, or one kind. Returns how many.
 
-    Ending the browsers also ends the Cloudflare sign-ins made up to now."""
+    Ending the browsers also ends unused links and the Cloudflare sign-ins made up to
+    now."""
     with _changing() as conn:
         if kind != "laptop":
             conn.execute(
                 "UPDATE people SET signed_out_at=? WHERE id=?", (_now().isoformat(), person_id)
             )
         done = conn.execute(
-            "DELETE FROM tokens WHERE person_id=? AND (? IS NULL OR kind=?)",
-            (person_id, kind, kind),
+            "DELETE FROM tokens WHERE person_id=? AND (? IS NULL OR kind=?"
+            " OR (?='browser' AND kind='signin'))", (person_id, kind, kind, kind),
         )
         return done.rowcount

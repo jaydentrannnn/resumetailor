@@ -18,11 +18,14 @@ requests that come from the user's own browser tab.
   ``<DATA_ROOT>/.session_token`` (0600) for the MCP server and CLI clients. The desktop
   build turns this on; other local processes can read the data folder anyway, so it
   matters most when the port is reachable by someone else.
-- **Accounts** (a home server only, in place of the session token). The ``rt_session``
-  cookie or the laptop app's ``X-RT-Token`` header says who is asking, and the whole
-  request then runs as that person (`accounts.acting_as`). This is the only place a
-  request gets a person; without one, no route can reach anyone's files. ``/?t=`` takes
-  a one-use sign-in link there.
+- **Accounts** (a home server only, in place of the session token). `_visit` decides who
+  is asking, and the whole request then runs as that person (`accounts.acting_as`). This
+  is the only place a request gets a person; without one, no route can reach anyone's
+  files. A laptop app always sends its code in ``X-RT-Token``. A browser on the private
+  port has the ``rt_session`` cookie, from a one-use link (``/?t=``); on the public port
+  Cloudflare has signed the person in and nothing else counts (`web/access.py`). The
+  admin page answers only an admin's browser on the private port. A member who has not
+  accepted the notice reaches only ``/api/account``.
 - **Extension lane** (``/api/extension/*``, plan P4-X). The paired browser extension
   calls from a ``chrome-extension://`` origin with no cookie, so these paths skip the two
   checks above and instead need the pairing token in ``X-RT-Extension``
@@ -37,6 +40,9 @@ import hmac
 import json
 import os
 import secrets
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
@@ -46,7 +52,7 @@ from starlette.concurrency import run_in_threadpool
 
 from resume_tailor import accounts, config
 from resume_tailor.accounts import store as account_store
-from resume_tailor.web import extension
+from resume_tailor.web import access, extension
 
 COOKIE_NAME = "rt_session"
 HEADER_NAME = "x-rt-token"
@@ -70,7 +76,38 @@ _NOT_ON_SERVER = (
     "/docs", "/redoc", "/openapi.json",
 )
 
+ACCOUNT_PATH = "/api/account"
+ADMIN_PATH = "/api/admin"
+#: Where routes find the `Visit` of a request to a server.
+VISIT_KEY = "resume_tailor.visit"
+
 _auto_token: str | None = None
+
+
+@dataclass(frozen=True)
+class Visit:
+    """Who a request to a server is from, and how they came in."""
+
+    person: account_store.Person
+    laptop: bool
+    public: bool
+
+    @property
+    def admin_page(self) -> bool:
+        return self.person.role == "admin" and not self.laptop and not self.public
+
+
+class _Refused(Exception):
+    """The answer to a request nobody may make."""
+
+    def __init__(self, status: int, error: str, detail: str) -> None:
+        super().__init__(detail)
+        self.status, self.error, self.detail = status, error, detail
+
+
+class _SignInAgain(_Refused):
+    """Cloudflare still lets this browser in, but the app no longer does: a page goes
+    through Cloudflare's sign-out and back to its sign-in."""
 
 
 def session_token() -> str | None:
@@ -160,6 +197,14 @@ def _headers(scope: dict[str, Any]) -> dict[str, str]:
     return {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers") or []}
 
 
+def own_address(scope: dict[str, Any], headers: Mapping[str, str]) -> str:
+    """The address the browser used for this request. Tailscale and Cloudflare take the
+    encryption off before the app and say so in a header."""
+    forwarded = headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    scheme = "https" if "https" in (scope.get("scheme"), forwarded) else "http"
+    return f"{scheme}://{headers.get('host', '')}"
+
+
 def _session_cookie(headers: dict[str, str]) -> str:
     """The session cookie's value, or ""."""
     cookies = SimpleCookie()
@@ -171,13 +216,51 @@ def _session_cookie(headers: dict[str, str]) -> str:
     return morsel.value if morsel else ""
 
 
-def _person(headers: dict[str, str]) -> account_store.Person | None:
-    """Who a request to a home server is from. A laptop code works only as the header and
-    a browser session only as the cookie, so neither can stand in for the other."""
+def _checked_note(headers: dict[str, str]) -> access.SignIn:
+    """What Cloudflare says about a request on the public port, or `_Refused`."""
+    try:
+        found = access.check(headers.get(access.HEADER, ""))
+    except (access.Unavailable, access.Misconfigured) as exc:
+        raise _Refused(503, "access", "Sign-in cannot be checked right now. Try again in a "
+                       "minute.") from exc
+    if found is None:
+        raise _Refused(403, "access", "Open the app through its own sign-in page.")
+    return found
+
+
+def _from_note(note: access.SignIn) -> account_store.Person:
+    """The person whose email Cloudflare has just checked, or `_Refused`."""
+    person = account_store.by_email(note.email) if note.email else None
+    if person is None:
+        raise _Refused(403, "no_account", "There is no account here for the email you signed in "
+                       "with. Ask whoever runs the server.")
+    ended = person.signed_out_at
+    if ended and note.at <= datetime.fromisoformat(ended).timestamp():
+        raise _SignInAgain(401, "auth", "You are signed out. Reload the page to sign in again.")
+    account_store.saw(person.id)
+    return person
+
+
+def _visit(headers: dict[str, str], note: access.SignIn | None) -> Visit:
+    """Who a request to a home server is from, or `_Refused`. A laptop code works only as
+    the header and a browser session only as the cookie, so neither can stand in for the
+    other. ``note`` is set on the public port, where a cookie means nothing."""
     code = headers.get(HEADER_NAME, "")
     if code:
-        return account_store.who(code, "laptop")
-    return account_store.who(_session_cookie(headers), "browser")
+        person = account_store.who(code, "laptop")
+    elif note is not None:
+        person = _from_note(note)
+    else:
+        person = account_store.who(_session_cookie(headers), "browser")
+    if person is None:
+        raise _Refused(401, "auth", "You are signed out. Open a new sign-in link to continue.")
+    if not person.active:
+        raise _Refused(403, "paused", "This account is paused. Ask whoever runs the server.")
+    return Visit(person, laptop=bool(code), public=note is not None)
+
+
+def _under(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + "/")
 
 
 def _offered(scope: dict[str, Any], path: str, method: str) -> str:
@@ -193,8 +276,7 @@ async def _sign_in(
 ) -> None:
     """Set the session cookie and open the app. Without ``max_age`` the cookie ends with
     the browser window."""
-    forwarded = headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
-    secure = scope.get("scheme") == "https" or forwarded == "https"
+    secure = own_address(scope, headers).startswith("https:")
     cookie = (
         f"{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/"
         + (f"; Max-Age={max_age}" if max_age is not None else "")
@@ -232,6 +314,57 @@ async def _send_json(send, status: int, body: dict[str, Any], headers=()) -> Non
         ],
     })
     await send({"type": "http.response.body", "body": payload})
+
+
+async def _send_redirect(send, location: str) -> None:
+    await send({
+        "type": "http.response.start",
+        "status": 303,
+        "headers": [
+            (b"location", location.encode("latin-1")),
+            (b"cache-control", b"no-store"),
+            (b"content-length", b"0"),
+        ],
+    })
+    await send({"type": "http.response.body", "body": b""})
+
+
+async def _send_page(send, no: _Refused, sign_out: str) -> None:
+    """A refusal somebody reads in the browser, before the app itself can load."""
+    other = f'<p><a href="{sign_out}">Use another email</a></p>' if no.error == "no_account" else ""
+    page = (
+        '<!doctype html><html lang="en"><meta charset="utf-8"><title>ResumeTailor</title>'
+        '<meta name="viewport" content="width=device-width">'
+        '<body style="font:16px/1.5 system-ui;margin:15vh auto;max-width:28rem;padding:0 1rem">'
+        f"<h1>ResumeTailor</h1><p>{no.detail}</p>{other}"
+    ).encode()
+    await send({
+        "type": "http.response.start",
+        "status": no.status,
+        "headers": [
+            (b"content-type", b"text/html; charset=utf-8"),
+            (b"cache-control", b"no-store"),
+            (b"content-length", str(len(page)).encode()),
+        ],
+    })
+    await send({"type": "http.response.body", "body": page})
+
+
+_BROWSER_RULES = (
+    (b"x-frame-options", b"SAMEORIGIN"),
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"same-origin"),
+)
+
+
+def _with_browser_rules(send: Any) -> Any:
+    """``send`` that also tells the browser: no other site may show this page in a frame,
+    guess a file's type, or learn the address it came from."""
+    async def _send(message: Any) -> None:
+        if message["type"] == "http.response.start":
+            message = {**message, "headers": [*(message.get("headers") or []), *_BROWSER_RULES]}
+        await send(message)
+    return _send
 
 
 class RequestGateMiddleware:
@@ -307,6 +440,31 @@ class RequestGateMiddleware:
 
     async def _account_lane(self, scope, receive, send, headers, path, method) -> None:
         """Run the request as the person who signed in, or refuse it."""
+        send = _with_browser_rules(send)
+        try:
+            await self._admit(scope, receive, send, headers, path, method)
+        except _Refused as no:
+            if path.startswith("/api/"):
+                await _send_json(send, no.status, {"error": no.error, "detail": no.detail})
+            elif isinstance(no, _SignInAgain):
+                await _send_redirect(send, access.logout_url(headers.get("host", "")))
+            else:
+                await _send_page(send, no, access.logout_url(headers.get("host", "")))
+
+    async def _admit(self, scope, receive, send, headers, path, method) -> None:
+        public = access.is_public(scope)
+        if public:
+            note = await run_in_threadpool(_checked_note, headers)
+            if not path.startswith("/api/"):
+                if note.email and "text/html" in headers.get("accept", ""):
+                    await run_in_threadpool(_from_note, note)  # or sign in again first
+                await self.app(scope, receive, send)
+                return
+            visit = await run_in_threadpool(_visit, headers, note)
+            await self._run_as(scope, receive, send, path, visit)
+            return
+        if access.public_port() is not None and access.RAY_HEADER in headers:
+            raise _Refused(404, "not_here", "Not found.")  # the tunnel points at the wrong port
         offered = _offered(scope, path, method)
         redeemed = await run_in_threadpool(account_store.redeem, offered) if offered else None
         if redeemed is not None:
@@ -316,22 +474,18 @@ class RequestGateMiddleware:
         if not path.startswith("/api/") or path in _PUBLIC_PATHS:
             await self.app(scope, receive, send)  # the page itself, which holds no data
             return
-        person = await run_in_threadpool(_person, headers)
-        if person is None:
-            await _send_json(send, 401, {
-                "error": "auth",
-                "detail": "You are signed out. Open a new sign-in link to continue.",
-            })
-            return
-        if not person.active:
-            await _send_json(send, 403, {
-                "error": "paused",
-                "detail": "This account is paused. Ask whoever runs the server.",
-            })
-            return
+        visit = await run_in_threadpool(_visit, headers, None)
+        await self._run_as(scope, receive, send, path, visit)
+
+    async def _run_as(self, scope, receive, send, path: str, visit: Visit) -> None:
+        person = visit.person
+        if _under(path, ADMIN_PATH) and not visit.admin_page:
+            raise _Refused(404, "not_here", "Not found.")
+        if person.notice_needed and not _under(path, ACCOUNT_PATH):
+            raise _Refused(403, "notice", "Open the app in a browser and read the notice first.")
         await run_in_threadpool(accounts.prepare, person.id)
         with accounts.acting_as(person.id):
-            await self.app(scope, receive, send)
+            await self.app({**scope, VISIT_KEY: visit}, receive, send)
 
     async def _extension_lane(
         self, scope, receive, send, headers, path, allowed, any_host

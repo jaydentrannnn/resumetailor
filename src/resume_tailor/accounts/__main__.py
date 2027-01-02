@@ -2,7 +2,8 @@
 
 ``python -m resume_tailor.accounts <command>``:
 
-- ``add NAME [--admin]``: a new account.
+- ``add NAME [--admin] [--email ADDRESS]``: a new account. The email is the one they
+  sign in with at Cloudflare.
 - ``list``: everyone, with their role, status and sign-ins.
 - ``id NAME``: the name of their folder under ``people/``.
 - ``link NAME ADDRESS``: a sign-in link that works once, for an hour.
@@ -23,6 +24,7 @@ import sys
 from resume_tailor import config
 from resume_tailor.accounts import acting_as, store
 from resume_tailor.link import settings as link_settings
+from resume_tailor.web import access
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -31,6 +33,7 @@ def _parser() -> argparse.ArgumentParser:
     add = commands.add_parser("add", help="a new account")
     add.add_argument("name")
     add.add_argument("--admin", action="store_true")
+    add.add_argument("--email", help="what they sign in with at Cloudflare")
     commands.add_parser("list", help="everyone with an account")
     commands.add_parser("id", help="the name of their folder").add_argument("name")
     for name, text in (("link", "a one-use sign-in link"), ("code", "a laptop connection code")):
@@ -71,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         if args.command == "add":
-            person = store.add_person(args.name, "admin" if args.admin else "member")
+            person = store.add_person(args.name, "admin" if args.admin else "member", args.email)
             print(f"Added {person.name}.")
             return 0
         if args.command == "list":
@@ -85,8 +88,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{address}/?t={store.issue(person.id, 'signin')}")
         elif args.command == "code":
             address = link_settings.checked_url(args.address)
+            # Only the public address asks for Cloudflare's keys as well.
+            keys = access.service_token() if address == access.public_address() else ("", "")
             print(link_settings.make_code(
-                link_settings.Connection(address, store.issue(person.id, "laptop"))
+                link_settings.Connection(address, store.issue(person.id, "laptop"), *keys)
             ))
         elif args.command == "run":
             _run_as(person, args.module, args.args)

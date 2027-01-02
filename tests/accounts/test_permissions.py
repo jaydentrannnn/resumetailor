@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from resume_tailor import accounts, config
-from resume_tailor.accounts import permissions, spending, storage, store
+from resume_tailor.accounts import archive, permissions, spending, storage, store
 from resume_tailor.apply.funnel import mail_imap, mail_sync
 from resume_tailor.content import data_transfer
 from resume_tailor.web import jobs, schemas
@@ -21,7 +21,9 @@ ACCOUNT = mail_imap.MailAccount(host="imap.example.com", username="bea@example.c
 @pytest.fixture
 def bea(on_server, monkeypatch):
     storage._known.clear()
-    return store.add_person("Bea").id
+    person = store.add_person("Bea").id
+    store.accept_notice(person)
+    return person
 
 
 @pytest.fixture
@@ -40,7 +42,7 @@ def test_what_was_saved_is_what_counts(bea):
     allow(bea, nightly_limit=3, mail=True)
     with accounts.acting_as(bea):
         assert permissions.current().nightly_limit == 3
-    store.delete_person(bea)
+    archive.remove(store.get(bea))
     assert permissions.of(bea) == permissions.Permissions()
 
 
@@ -199,6 +201,6 @@ def test_the_admin_log_and_money_outlive_the_person(bea):
     admin_log.add(ann, "opened work", store.get(bea))
     record = spending.set_aside(bea, "m", (1, 1), input_tokens=1000, output_tokens=0, monthly_usd=1)
     spending.settle(record, (1, 1), 1000, 0)
-    store.delete_person(bea)
+    archive.remove(store.get(bea))
     assert spending.month_total() == pytest.approx(0.001)
     assert admin_log.entries()[0].person_name == "Bea"

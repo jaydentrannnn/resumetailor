@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from resume_tailor import accounts, config, workspace
-from resume_tailor.accounts import fence, permissions, spending, storage
+from resume_tailor.accounts import archive, fence, permissions, spending, storage
 from resume_tailor.apply.funnel import daily as apply_daily
 from resume_tailor.apply.funnel import daily_progress, mail_sync
 from resume_tailor.apply.funnel import operations as apply_operations
@@ -111,6 +111,20 @@ def _apply_scheduler_loop(stop: threading.Event) -> None:
 def _mail_sync_loop(stop: threading.Event) -> None:
     """The app's own mailbox check (`mail_sync.tick`): due after startup, then on schedule."""
     _every(stop, mail_sync.TICK_SECONDS, mail_sync.tick, "mail check tick")
+
+
+def _clean_up_loop(stop: threading.Event) -> None:
+    """Clean everyone's folders at startup; on a server, which stays on, every day."""
+    while True:
+        accounts.each_person(housekeeping.run, "clean-up")
+        if not config.is_server():
+            return
+        try:
+            archive.delete_old()
+        except Exception:  # noqa: BLE001 - tried again tomorrow
+            _log.exception("could not delete old archives")
+        if stop.wait(24 * 60 * 60):
+            return
 
 
 def _restore_tailoring() -> None:
@@ -198,14 +212,14 @@ async def lifespan(app: FastAPI):
     only_server = server_lock.claim()
     if only_server and config.is_server():
         spending.close_unfinished()
+        archive.finish()
     if not only_server:
         _log.warning("another ResumeTailor is running on this data; its work is left to it")
     accounts.each_person(partial(_start_up, only_server), "start-up")
-    threading.Thread(
-        target=accounts.each_person, args=(housekeeping.run, "clean-up"),
-        name="housekeeping", daemon=True,
-    ).start()
     _scheduler_stop.clear()
+    threading.Thread(
+        target=_clean_up_loop, args=(_scheduler_stop,), name="housekeeping", daemon=True,
+    ).start()
     scheduler = threading.Thread(
         target=_apply_scheduler_loop,
         args=(_scheduler_stop,),
@@ -388,6 +402,7 @@ app.add_middleware(security.RequestGateMiddleware)
 
 # Imported after `app` exists and its middleware is added, deliberately.
 from resume_tailor.web.routes import (  # noqa: E402, I001
+    account as _account_routes,
     after_send as _after_send_routes,
     agent_connect as _agent_connect_routes,
     answers as _answers_routes,
@@ -439,7 +454,7 @@ for _router in (
     _cover_letter_routes, _template_edit_routes, _vertex_routes, _desktop_routes,
     _mail_updates_routes, _pay_routes, _company_research_routes, _evidence_routes,
     _tracker_routes, _mail_account_routes, _mail_messages_routes, _agent_connect_routes,
-    _link_routes,
+    _link_routes, _account_routes,
 ):
     app.include_router(_router.router)
 

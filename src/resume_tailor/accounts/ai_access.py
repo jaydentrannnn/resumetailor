@@ -83,13 +83,13 @@ def owner_key(backend: config.Backend) -> str:
 # ---- What a person gets ---------------------------------------------------------------
 
 
-def _models(allowed: permissions.Permissions) -> list[str]:
+def usable_models(allowed: permissions.Permissions) -> list[str]:
     return [model for model in allowed.models if model in PRICES]
 
 
 def check_grant(allowed: permissions.Permissions) -> None:
     """Refuse to save a grant that could not be limited."""
-    if not allowed.models or len(_models(allowed)) != len(allowed.models):
+    if not allowed.models or len(usable_models(allowed)) != len(allowed.models):
         raise store.AccountError("Choose at least one model, and only models with a known price.")
     if allowed.monthly_usd <= 0:
         raise store.AccountError("Set a monthly limit above $0.")
@@ -101,7 +101,7 @@ def route(wanted: config.Backend, purpose: str) -> config.Backend:
     allowed = permissions.current()
     if allowed is None:
         return wanted
-    if allowed.ai == "granted" and (models := _models(allowed)):
+    if allowed.ai == "granted" and (models := usable_models(allowed)):
         chosen = wanted.origin == PROVIDER and wanted.model in models
         return config.Backend(
             provider="openai",
@@ -202,7 +202,7 @@ class Meter:
         """None: no room until other requests of theirs finish."""
         allowed = permissions.of(self._person)
         model = payload["model"]
-        if allowed.ai != "granted" or model not in _models(allowed):
+        if allowed.ai != "granted" or model not in usable_models(allowed):
             raise permissions.NotAllowed("This account may no longer use this AI model.")
         # A token is at least one byte, so this is never less than the real input.
         most_input = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))

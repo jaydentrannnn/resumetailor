@@ -44,3 +44,6 @@ beautifulsoup4>=4.12
 # used where no keychain exists (Docker, headless Linux).
 keyring>=25
 cryptography>=43
+
+# Cloudflare's signed note about who signed in, on a home server (web/access.py).
+PyJWT>=2.10

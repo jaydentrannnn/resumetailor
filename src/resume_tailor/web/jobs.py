@@ -244,6 +244,12 @@ class JobQueue:
         with self._lock:
             return [job for job in self._jobs.values() if _mine(job)]
 
+    def everyones(self) -> list[job_types.Job]:
+        """Every waiting and running job, whoever's. For the admin page and for stopping
+        one person's work, never for an answer to somebody else."""
+        with self._lock:
+            return [job for job in self._jobs.values() if job.status in ("queued", "running")]
+
     def queue_position(self, job_id: str) -> int:
         """1-based position among still-waiting jobs, or 0 if already running/done."""
         with self._lock:

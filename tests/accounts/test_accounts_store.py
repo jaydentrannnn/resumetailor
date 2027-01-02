@@ -81,8 +81,9 @@ def test_the_command_manages_an_account(on_server, capsys):
         code = command.main(list(args))
         return code, capsys.readouterr()
 
-    assert run("add", "Cy")[0] == 0
+    assert run("add", "Cy", "--email", "Cy@Example.com")[0] == 0
     cy = store.find("cy")
+    assert cy == store.by_email("cy@example.com")
     assert run("id", "Cy")[1].out.strip() == cy.id
     link = run("link", "Cy", "https://a.example/")[1].out.strip()
     assert link.startswith("https://a.example/?t=") and store.redeem(link.split("t=")[1])
@@ -96,6 +97,17 @@ def test_the_command_manages_an_account(on_server, capsys):
     assert run("link", "Cy", "http://a.example")[0] == 1  # readable on the way
     assert run("pause", "nobody")[0] == 1
     assert run("run", "Cy", "os")[0] == 1
+
+
+def test_a_code_for_the_public_address_opens_cloudflare_too(bob, capsys, monkeypatch):
+    for name, value in {"PUBLIC_ADDRESS": "https://public.test", "ACCESS_CLIENT_ID": "id",
+                        "ACCESS_CLIENT_SECRET": "secret"}.items():
+        monkeypatch.setenv(f"RESUME_TAILOR_{name}", value)
+    for address, wanted in (("https://public.test/", ("id", "secret")),
+                            ("https://home.ts.net", ("", ""))):
+        assert command.main(["code", "Bob", address]) == 0
+        code = link_settings.read_code(capsys.readouterr().out)
+        assert (code.access_id, code.access_secret) == wanted
 
 
 def test_a_module_runs_as_the_person_named(on_server, bob, capsys):

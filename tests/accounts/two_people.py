@@ -20,7 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from resume_tailor import accounts, app_settings, config, workspace
-from resume_tailor.accounts import acting, fence
+from resume_tailor.accounts import acting, fence, permissions
 from resume_tailor.accounts import store as people
 from resume_tailor.apply.answers import answer_memory, hybrid_resolver, profile
 from resume_tailor.apply.forms import submit_guard
@@ -483,6 +483,9 @@ def isolated_server(on_server, monkeypatch):
     acting.forget(on_server.id)
     acting.prepare(on_server.id)
     bob = people.add_person("Bob")
+    people.accept_notice(bob.id)
+    for person in (on_server.id, bob.id):
+        permissions.save(person, permissions.Permissions(mail=True))
     headers = {"X-RT-Token": people.issue(bob.id, "laptop")}
     with accounts.acting_as(bob.id):
         assert config.DATA_ROOT.is_dir()

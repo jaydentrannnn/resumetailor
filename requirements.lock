@@ -229,7 +229,9 @@ pydantic-settings==2.15.0
 pyee==13.0.1
     # via playwright
 pyjwt==2.15.0
-    # via mcp
+    # via
+    #   -r requirements.txt
+    #   mcp
 pypdf==6.19.0
     # via -r requirements.txt
 pypdfium2==5.13.0

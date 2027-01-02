@@ -275,6 +275,13 @@ def kv_set(conn: sqlite3.Connection, name: str, doc: Any) -> None:
     )
 
 
+def drop_deleted(conn: sqlite3.Connection) -> None:
+    """Rewrite the file without what was deleted: a deleted row's text stays in it until
+    its space is used again."""
+    conn.execute("VACUUM")
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
 def close_all() -> None:
     """Close this thread's connections (tests that delete the file, shutdown)."""
     conns = getattr(_local, "conns", None) or {}

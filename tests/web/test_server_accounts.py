@@ -18,7 +18,9 @@ def web(on_server):
 
 @pytest.fixture
 def bob(on_server):
-    return store.add_person("Bob")
+    person = store.add_person("Bob")
+    store.accept_notice(person.id)
+    return store.get(person.id)
 
 
 def _open_link(web, person_id):
