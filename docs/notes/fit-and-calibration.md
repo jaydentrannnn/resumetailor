@@ -464,3 +464,11 @@ Choices:
 - **Unverified never holds.** A missing or unreadable PDF is reported as an advisory;
   the estimated-page warning already covers runs without a PDF engine, and the user's
   rule is self-heal over review items.
+
+## 2027-01-01 — Persistent LibreOffice in its own container
+
+- **What:** On the home server, PDF conversion and .doc/.odt/.rtf import go through `resume_tailor.office` over a Unix socket. One LibreOffice stays open. The app container never starts `soffice`. The backend name stays `soffice`, so calibration files keep their key. `safe_docx.alone` still runs first, and `_CONVERSION_LOCK` still serialises waiters.
+- **Why:** Starting Writer for every PDF is slow, and a converter with no network and nobody's folders is the right place to open a file the service must not trust.
+- **How:** The office package is standard library plus `uno`, started with Debian's `python3-uno`. Protocol: kind, length, bytes in; status, length, bytes out. Documents open hidden and read-only; macros never run; links are not updated. Writer is restarted on timeout, crash, and after 100 documents. The failed request is retried once, then `convert.py` raises `RuntimeError`.
+- **Proof:** `scripts/prove_office.py` in image `rt-office-test`. classic, compact, business and four synthetic resumes matched one-shot page and line counts. One-shot first 3.221s, later median 2.194s. Service first 0.264s (Writer already started by the health check), later median 0.247s. After 200 documents the office container used 91.3MiB of 1GiB.
+- **Desktop:** Unchanged unless `RESUME_TAILOR_OFFICE_SOCKET` is set. Without that socket a server still refuses .doc/.odt/.rtf.

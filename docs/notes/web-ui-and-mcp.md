@@ -1247,3 +1247,9 @@ done. Do that before anyone but the owner gets an account.
   a file response would open the file later, as the admin, and the fence refuses that.
 - **A posting's address is the member's data and the admin clicks it**, so only http(s)
   addresses leave `admin_work.py`; `javascript:` would have run as the admin.
+
+## 2027-01-01 — Tune page fit returns at once
+
+- **What:** `POST /api/template/calibrate` starts measuring and returns. `GET` on the same path reports idle, running, done, or error. Install and activate with `calibrate` write the template in the request and measure after it. The SPA polls until the button can show the result or the error.
+- **Why:** Cloudflare cuts a request after about 100 seconds; calibration can take minutes. The desktop page still looks busy, then shows the result.
+- **State:** One measurement per person, in memory (`infra/per_person.py`). The thread uses `config.carry_person`. The measuring thread holds `template_ops.LOCK` until it finishes. A restart is idle, never running.
